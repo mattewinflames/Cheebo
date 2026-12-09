@@ -47,6 +47,14 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #75 — Menu admin: voci trascinabili (anche tra Smashburgers e Burgers); fix campi numerici dello special
+**Tipo:** feature + fix · **Stato:** ✅ fatto
+**File:** `src/lib/menuOrder.ts` (nuovo, + test), `src/lib/menuStore.ts` (`saveMenuOrder`), `src/pages/AdminCassa.tsx` (`MenuSection`, `MenuRow`, `IntInput`, `SpecialEditor`)
+**Verifica:** tsc app ✓ · tsc api ✓ · 5 test nuovi ✓ · build ✓ · banco di prova con menu finto: trascinamento con mouse e al tocco ✓, campo patty ✓
+
+1. **Trascinamento**: i puntini a sinistra di ogni voce ora funzionano (pointer events, mouse e dito). Si rilascia prima di una voce o in fondo alla sezione; linea blu sul punto di arrivo, sezioni non compatibili attenuate, scorrimento automatico ai bordi. Tra sezioni si spostano solo i panini (Smashburgers ↔ Burgers, stessi campi); side, salse, dolci e drink si riordinano nella loro sezione. Salvataggio in un unico batch (`order` rinumerato a passi di 10, `type` se cambia categoria). L'ordine vale anche sul sito cliente.
+2. **Bug "diventa 5"**: i campi Pezzi per sessione / Patty per pezzo correggevano il valore a ogni tasto, quindi non si potevano svuotare: con "1" nel campo, digitando "2" si otteneva "12" → riportato al massimo 5 (stesso effetto a 200 sui pezzi). Nuovo `IntInput`: testo libero, si può svuotare, oltre il massimo vale l'ultima cifra digitata, correzione all'uscita dal campo. Usato anche per la scorta limitata.
+
 ### #74 — Condizioni d'uso e di garanzia, caselle obbligatorie prima del pagamento
 **Tipo:** feature (legale) · **Stato:** ✅ fatto (testi da far rivedere a un legale)
 **File:** `src/lib/legal.ts` (nuovo), `src/pages/Condizioni.tsx` (nuovo), `src/main.tsx`, `src/pages/Prenotazioni.tsx`, `src/lib/booking.ts`, `api/create-booking.ts`, `api/_lib/holds.ts`, `api/nexi-webhook.ts`, `api/stripe-webhook.ts`

@@ -1,9 +1,10 @@
 import {
   collection, doc, onSnapshot, query, orderBy, where,
-  setDoc, updateDoc, deleteDoc, serverTimestamp, deleteField,
+  setDoc, updateDoc, deleteDoc, serverTimestamp, deleteField, writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import type { MenuItem } from "./menu";
+import type { MenuMove } from "./menuOrder";
 
 export function subscribeMenu(
   cb: (items: MenuItem[]) => void,
@@ -51,6 +52,14 @@ export async function saveItem(item: MenuItem): Promise<void> {
   const payload: Record<string, unknown> = { ...data, updatedAt: serverTimestamp() };
   if (payload["limitedStock"] == null) payload["limitedStock"] = deleteField();
   await setDoc(doc(db, "menu", id), payload, { merge: true });
+}
+
+/** Salva in un colpo solo ordine (e categoria) delle voci spostate. */
+export async function saveMenuOrder(moves: MenuMove[]): Promise<void> {
+  if (!moves.length) return;
+  const batch = writeBatch(db);
+  for (const m of moves) batch.update(doc(db, "menu", m.id), { order: m.order, ...(m.type ? { type: m.type } : {}), updatedAt: serverTimestamp() });
+  await batch.commit();
 }
 
 export async function setActive(id: string, active: boolean): Promise<void> {

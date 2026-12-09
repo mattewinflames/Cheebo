@@ -4,7 +4,8 @@ import { auth } from "../lib/firebase";
 import { upcomingSessions, resolveService, dateKey, minWindowNow, sessionsBetween, formatServiceKey, isPastServiceKey, compareServiceKeys, SERVICE_LABELS, type UpcomingSession } from "../lib/schedule";
 import { CAP, totalWindows, windowStartMin, windowEndMin, planFirst, fmt, type Service } from "../lib/dispatch";
 import { subscribeOrders, subscribeLedger, subscribeHoldsConfirmed, setStatus, submitBooking, type Order, type OrderStatus, type PayMethod, type Tender } from "../lib/orders";
-import { subscribeMenu, saveItem, setActive, removeItem } from "../lib/menuStore";
+import { subscribeMenu, saveItem, setActive, removeItem, saveMenuOrder } from "../lib/menuStore";
+import { planMenuMove, canMoveTo } from "../lib/menuOrder";
 import { fetchOrdersRange, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
 import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat } from "../lib/analytics";
 import { euro, isPanino, hasFormats, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
@@ -2355,6 +2356,75 @@ function MenuSection() {
 
   const [archivioAperto, setArchivioAperto] = useState(false);
   const archiviati = items.filter(isArchivedSpecial);
+
+  /* Trascinamento dalla maniglia (puntini): pointer events, quindi funziona
+     con mouse e dito. Si rilascia prima di una voce o in fondo a una sezione;
+     tra sezioni solo i panini (Smashburgers ↔ Burgers). */
+  const [drag, setDrag] = useState<{ id: string; name: string; type: MenuType; x: number; y: number } | null>(null);
+  const [drop, setDrop] = useState<{ type: MenuType; beforeId: string | null } | null>(null);
+  const [dragErr, setDragErr] = useState("");
+  const dragRef = useRef<{ id: string; type: MenuType } | null>(null);
+  const dropRef = useRef<{ type: MenuType; beforeId: string | null } | null>(null);
+  const lastY = useRef(0);
+  const itemsRef = useRef(items); itemsRef.current = items;
+
+  const targetAt = (x: number, y: number): { type: MenuType; beforeId: string | null } | null => {
+    const d = dragRef.current; if (!d) return null;
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const row = el?.closest("[data-menu-row]") as HTMLElement | null;
+    const secEl = el?.closest("[data-menu-section]") as HTMLElement | null;
+    if (!secEl) return null;
+    const type = secEl.dataset.menuSection as MenuType;
+    if (!canMoveTo(d.type, type)) return null;
+    if (!row) return { type, beforeId: null };
+    const r = row.getBoundingClientRect();
+    if (y < r.top + r.height / 2) return { type, beforeId: row.dataset.menuRow! };
+    const next = row.nextElementSibling?.closest("[data-menu-row]") as HTMLElement | null;
+    return { type, beforeId: next?.dataset.menuRow ?? null };
+  };
+
+  const startDrag = (it: MenuItem, e: React.PointerEvent) => {
+    if (editing || (e.pointerType === "mouse" && e.button !== 0)) return;
+    e.preventDefault();
+    setDragErr("");
+    dragRef.current = { id: it.id, type: it.type };
+    lastY.current = e.clientY;
+    setDrag({ id: it.id, name: it.name || "—", type: it.type, x: e.clientX, y: e.clientY });
+    const move = (ev: PointerEvent) => {
+      lastY.current = ev.clientY;
+      setDrag((d) => d && { ...d, x: ev.clientX, y: ev.clientY });
+      const t = targetAt(ev.clientX, ev.clientY);
+      dropRef.current = t; setDrop(t);
+    };
+    // scorrimento automatico vicino ai bordi dello schermo
+    const scroller = window.setInterval(() => {
+      const y = lastY.current, edge = 70;
+      if (y < edge) window.scrollBy(0, -Math.ceil((edge - y) / 4));
+      else if (y > window.innerHeight - edge) window.scrollBy(0, Math.ceil((y - (window.innerHeight - edge)) / 4));
+    }, 16);
+    const end = async (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.clearInterval(scroller);
+      const t = ev.type === "pointerup" ? dropRef.current : null;
+      const d = dragRef.current;
+      dragRef.current = null; dropRef.current = null;
+      setDrag(null); setDrop(null);
+      if (!t || !d) return;
+      const moves = planMenuMove(itemsRef.current, SECTIONS.map((x) => x.type), d.id, t.type, t.beforeId);
+      if (!moves.length) return;
+      // aggiornamento ottimistico: la lista non "salta indietro" in attesa di Firestore
+      setItems((cur) => cur.map((i) => { const m = moves.find((x) => x.id === i.id); return m ? { ...i, order: m.order, ...(m.type ? { type: m.type } : {}) } : i; })
+        .sort((a, b) => a.order - b.order));
+      try { await saveMenuOrder(moves); }
+      catch { setDragErr("Spostamento non salvato: controlla la connessione e riprova."); }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+  const dropLine = <div aria-hidden="true" style={{ height: 3, borderRadius: 2, background: C.blue, margin: "-1px 0" }} />;
   const toEdit = (it: MenuItem, patch: Partial<EditItem> = {}): EditItem =>
     ({ ...it, griddle: occupiesGriddle(it), allergStr: (it.allergens ?? []).join(","), ...patch });
   const blankArchivio = (): EditItem => ({
@@ -2380,18 +2450,34 @@ function MenuSection() {
         <div style={{ fontSize: 12, color: C.muted }}>Le modifiche compaiono sul sito cliente in tempo reale</div>
         <div><span className="arch" style={{ fontWeight: 800, fontSize: 22, color: C.blue }}>{activeCount}</span> <span style={{ fontSize: 11, color: C.muted, textTransform: "uppercase" }}>attivi</span></div>
       </div>
-      {SECTIONS.map((sec) => (
-        <div key={sec.type}>
+      {dragErr && <div role="alert" style={{ marginTop: 12, fontSize: 13, color: C.danger, background: "#FDECE8", border: `1px solid #F3C9BC`, borderRadius: 9, padding: "8px 12px" }}>{dragErr}</div>}
+      {SECTIONS.map((sec) => {
+        const vietata = !!drag && !canMoveTo(drag.type, sec.type);
+        const qui = drop?.type === sec.type;
+        return (
+        <div key={sec.type} data-menu-section={sec.type} style={{ opacity: vietata ? 0.35 : 1, transition: "opacity .15s" }}>
           <div className="arch" style={{ fontWeight: 900, fontSize: "clamp(26px,7vw,38px)", color: C.ghost, letterSpacing: -1, marginTop: 24, marginBottom: 6 }}>{sec.label}</div>
           {items.filter((i) => i.type === sec.type && !isArchivedSpecial(i)).map((it) =>
             editing?.id === it.id
               ? <EditForm key={it.id} item={editing} onChange={setEditing} onSave={save} onCancel={() => setEditing(null)} sessioni={sessioni} onDelete={async () => { await removeItem(it.id); setEditing(null); }} />
-              : <MenuRow key={it.id} item={it} onToggle={() => setActive(it.id, !it.active)} onEdit={() => setEditing(toEdit(it))} />
+              : <div key={it.id} data-menu-row={it.id}>
+                  {qui && drop?.beforeId === it.id && dropLine}
+                  <MenuRow item={it} dragging={drag?.id === it.id} canDrag={!editing} onGrip={(e) => startDrag(it, e)}
+                    onToggle={() => setActive(it.id, !it.active)} onEdit={() => setEditing(toEdit(it))} />
+                </div>
           )}
+          {qui && drop?.beforeId === null && dropLine}
           {editing?._new && !editing._archivio && editing.type === sec.type && <EditForm item={editing} onChange={setEditing} onSave={save} onCancel={() => setEditing(null)} sessioni={sessioni} />}
           {!(editing?._new && !editing._archivio && editing.type === sec.type) && <button onClick={() => setEditing(blank(sec.type))} style={{ display: "flex", alignItems: "center", gap: 8, background: C.surface, color: C.blue, border: `1px dashed ${C.blue}`, borderRadius: 10, padding: "11px 16px", fontSize: 14, fontWeight: 600, cursor: "pointer", width: "100%", marginTop: 10 }}>+ Aggiungi in {sec.label}</button>}
         </div>
-      ))}
+        );
+      })}
+      {drag && (
+        <div aria-hidden="true" style={{ position: "fixed", left: drag.x + 14, top: drag.y - 16, zIndex: 60, pointerEvents: "none", background: "#fff", border: `1px solid ${C.blue}`,
+          color: C.blue, borderRadius: 9, padding: "6px 11px", fontSize: 13, fontWeight: 700, boxShadow: "0 6px 18px rgba(30,30,80,.18)", whiteSpace: "nowrap" }}>
+          {drag.name}
+        </div>
+      )}
       {/* ── Archivio special: fuori vista, ripubblicabili ── */}
       <div style={{ marginTop: 30, border: `1px solid ${C.line}`, borderRadius: 12, background: C.surface }}>
         <button onClick={() => setArchivioAperto((o) => !o)} aria-expanded={archivioAperto}
@@ -2441,12 +2527,19 @@ function MenuSection() {
     </div>
   );
 }
-function MenuRow({ item, onToggle, onEdit }: { item: MenuItem; onToggle: () => void; onEdit: () => void }) {
+function MenuRow({ item, onToggle, onEdit, onGrip, dragging, canDrag }: {
+  item: MenuItem; onToggle: () => void; onEdit: () => void;
+  onGrip: (e: React.PointerEvent) => void; dragging: boolean; canDrag: boolean;
+}) {
   const off = !item.active;
   const panino = isPanino(item.type);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 0", borderBottom: `1px solid ${C.line}`, opacity: off ? 0.55 : 1 }}>
-      <GripVertical size={16} color="#C7C7DA" style={{ flexShrink: 0 }} />
+    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 0", borderBottom: `1px solid ${C.line}`, opacity: dragging ? 0.3 : off ? 0.55 : 1 }}>
+      <span onPointerDown={onGrip} title={canDrag ? (panino ? "Trascina per spostare (anche tra Smashburgers e Burgers)" : "Trascina per riordinare") : undefined}
+        aria-label={`Sposta ${item.name}`}
+        style={{ flexShrink: 0, display: "flex", padding: "8px 4px", margin: "-8px -4px", cursor: canDrag ? (dragging ? "grabbing" : "grab") : "default", touchAction: "none", userSelect: "none" }}>
+        <GripVertical size={16} color={canDrag ? "#9C9CB8" : "#C7C7DA"} />
+      </span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontWeight: 700, fontSize: 15 }}>{item.name || "—"}</span>{item.veg && <Leaf size={13} color={C.veg} />}
@@ -2485,6 +2578,35 @@ function mancanzeVoce(item: EditItem): string[] {
    che durano settimane) o singolarmente nella griglia dei prossimi giorni.
    Le sessioni di giorni passati non si mostrano e si tolgono al salvataggio.
    ---------------------------------------------------------------------------- */
+/* Numero intero in un intervallo. Il testo digitato vive in uno stato locale e
+   si corregge solo all'uscita dal campo: correggerlo a ogni tasto (come prima)
+   rendeva impossibile svuotare il campo, quindi digitando "2" dopo "1" si
+   otteneva "12" → riportato al massimo (5 patty, 200 pezzi). Ora il campo si
+   può svuotare e, se il numero supera il massimo, vale l'ultima cifra. */
+function IntInput({ value, min, max, onChange, disabled, style }: {
+  value: number; min: number; max: number; onChange: (n: number) => void; disabled?: boolean; style?: React.CSSProperties;
+}) {
+  const [text, setText] = useState(String(value));
+  const [focus, setFocus] = useState(false);
+  useEffect(() => { if (!focus) setText(String(value)); }, [value, focus]);
+  const clamp = (n: number) => Math.max(min, Math.min(max, n));
+  return (
+    <input type="text" inputMode="numeric" pattern="[0-9]*" value={text} disabled={disabled}
+      onFocus={(e) => { setFocus(true); e.currentTarget.select(); }}
+      onChange={(e) => {
+        // oltre il massimo vale l'ultima cifra digitata: "1" + "2" con max 5 → "2"
+        let t = e.target.value.replace(/\D/g, "");
+        while (t.length > 1 && Number(t) > max) t = t.slice(1);
+        if (t.length > 1) t = String(Number(t));
+        setText(t);
+        const n = Number(t);
+        if (t !== "" && n >= min && n <= max) onChange(n);
+      }}
+      onBlur={() => { setFocus(false); const n = clamp(Number(text) || min); setText(String(n)); if (n !== value) onChange(n); }}
+      style={style} />
+  );
+}
+
 function SpecialEditor({ special, griddle, active, sessioni, onChange }: {
   special: SpecialDraft; griddle: boolean; active: boolean; sessioni: UpcomingSession[];
   onChange: (sp: SpecialDraft) => void;
@@ -2523,13 +2645,11 @@ function SpecialEditor({ special, griddle, active, sessioni, onChange }: {
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <label style={{ flex: "0 0 130px" }}>
           <div style={lbl}>Pezzi per sessione</div>
-          <input type="number" min={1} max={200} value={special.stock}
-            onChange={(e) => onChange({ ...special, stock: Math.max(1, Math.min(200, Number(e.target.value) || 1)) })} style={inp} />
+          <IntInput value={special.stock} min={1} max={200} onChange={(n) => onChange({ ...special, stock: n })} style={inp} />
         </label>
         <label style={{ flex: "0 0 130px" }}>
           <div style={lbl}>Patty per pezzo</div>
-          <input type="number" min={1} max={5} value={special.patty ?? 1} disabled={!griddle}
-            onChange={(e) => onChange({ ...special, patty: Math.max(1, Math.min(5, Math.round(Number(e.target.value)) || 1)) })}
+          <IntInput value={special.patty ?? 1} min={1} max={5} disabled={!griddle} onChange={(n) => onChange({ ...special, patty: n })}
             style={{ ...inp, opacity: griddle ? 1 : 0.5 }} />
         </label>
         <div style={{ flex: "1 1 200px", fontSize: 11.5, color: "#8A5B12", lineHeight: 1.45, alignSelf: "flex-end", paddingBottom: 4 }}>
@@ -2658,11 +2778,8 @@ function EditForm({ item, onChange, onSave, onCancel, onDelete, sessioni }: {
         {item.limitedStock != null && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, paddingLeft: 36 }}>
             <span style={{ fontSize: 13, color: C.muted }}>Quantità disponibile:</span>
-            <input
-              type="number" min={0} max={999} value={item.limitedStock}
-              onChange={e => set("limitedStock", Math.max(0, parseInt(e.target.value) || 0))}
-              style={{ width: 70, padding: "5px 8px", border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 14, textAlign: "center" }}
-            />
+            <IntInput value={item.limitedStock} min={0} max={999} onChange={(n) => set("limitedStock", n)}
+              style={{ width: 70, padding: "5px 8px", border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 14, textAlign: "center" }} />
             <span style={{ fontSize: 12, color: C.muted }}>(0 = esaurito, item nascosto)</span>
           </div>
         )}
