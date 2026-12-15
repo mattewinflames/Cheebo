@@ -1092,7 +1092,7 @@ function CassaSection() {
 /** Badge del millesimo ordine online (solo admin). */
 function MillesimoBadge() {
   return (
-    <span title="Millesimo ordine online pagato" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color: "#8A4F06",
+    <span title="Millesimo ordine arrivato dal sito" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color: "#8A4F06",
       background: C.amberBg, border: "1px solid #F5C77E", borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", verticalAlign: 2 }}>
       <Trophy size={12} /> 1000° ordine
     </span>
@@ -1326,7 +1326,7 @@ function OrdiniSection({ settings }: { settings: AppSettings }) {
      nuovo ordine online del servizio; raggiunto il traguardo si salva l'id
      del millesimo. Se quell'ordine viene poi eliminato (annullato), si ricalcola. */
   const millesimoId = settings.millesimoOrderId;
-  const onlineInSessione = orders.filter((o) => o.pay === "online").length;
+  const onlineInSessione = orders.filter((o) => o.channel !== "banco").length;
   useEffect(() => {
     let vivo = true;
     (async () => {

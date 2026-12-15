@@ -308,31 +308,36 @@ export async function startCheckout(req: BookingReq): Promise<CheckoutResult> {
 
 /* ----------------------------------------------------------------------------
    TRAGUARDO 1000 ORDINI ONLINE (solo admin)
-   Contano gli ordini pagati online (`pay: "online"`, creati dal webhook al
-   pagamento), in ordine di pagamento (`createdAt`). Gli ordini annullati
-   vengono eliminati, quindi non contano. Per non leggere ogni volta tutti gli
-   ordini si usa un conteggio aggregato (1 lettura ogni 1000 voci); solo quando
-   si arriva al traguardo si cercano gli ordini una volta e l'id del millesimo
-   si salva nelle impostazioni.
+   Contano gli ordini arrivati dal sito, come nel totale delle Statistiche:
+   tutti tranne quelli battuti al banco (`channel: "banco"`; sugli ordini
+   vecchi `channel` manca = prenotazione), con importo > 0, in ordine di
+   arrivo (`createdAt`). Gli ordini annullati vengono eliminati, quindi non
+   contano. Per non leggere ogni volta tutti gli ordini si usano due conteggi
+   aggregati (tutti − banco, 1 lettura ogni 1000 voci); solo al traguardo si
+   leggono gli ordini una volta e l'id del millesimo si salva nelle impostazioni.
    ---------------------------------------------------------------------------- */
 export const TRAGUARDO_ORDINI_ONLINE = 1000;
-const onlineQuery = () => query(collection(db, "orders"), where("pay", "==", "online"));
 
 export async function contaOrdiniOnline(): Promise<number> {
-  return (await getCountFromServer(onlineQuery())).data().count;
+  const col = collection(db, "orders");
+  const [tutti, banco] = await Promise.all([
+    getCountFromServer(query(col)),
+    getCountFromServer(query(col, where("channel", "==", "banco"))),
+  ]);
+  return tutti.data().count - banco.data().count;
 }
 
-type ConData = { id: string; total?: number; code?: number; createdAt?: { toMillis?: () => number } };
-/** n-esimo ordine (1 = il primo) per ora di pagamento; null se non ancora raggiunto. */
+type ConData = { id: string; total?: number; code?: number; channel?: string; createdAt?: { toMillis?: () => number } };
+/** n-esimo ordine online (1 = il primo) per ora di arrivo; null se non ancora raggiunto. */
 export function ennesimoPerPagamento(orders: ConData[], n: number): string | null {
   const validi = orders
-    .filter((o) => (o.total ?? 0) > 0 && typeof o.createdAt?.toMillis === "function")
+    .filter((o) => o.channel !== "banco" && (o.total ?? 0) > 0 && typeof o.createdAt?.toMillis === "function")
     .sort((a, b) => (a.createdAt!.toMillis!() - b.createdAt!.toMillis!()) || ((a.code ?? 0) - (b.code ?? 0)) || a.id.localeCompare(b.id));
   return validi[n - 1]?.id ?? null;
 }
 
 export async function trovaOrdineOnline(n: number): Promise<string | null> {
-  const snap = await getDocs(onlineQuery());
+  const snap = await getDocs(collection(db, "orders"));
   return ennesimoPerPagamento(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConData, "id">) })), n);
 }
 

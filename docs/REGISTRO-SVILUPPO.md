@@ -53,8 +53,8 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 **Verifica:** tsc app ✓ · tsc api ✓ · 4 test nuovi ✓ · build ✓
 
 Richiesta del locale: riconoscere il millesimo ordine online. Scelta grafica: solo il badge accanto al nome (proposta A).
-1. Contano gli ordini pagati online (`pay: "online"`), in ordine di pagamento (`createdAt`); gli annullati vengono eliminati e non contano. Niente sul sito clienti.
-2. Costi contenuti: conteggio aggregato (`getCountFromServer`) all'apertura degli Ordini e a ogni nuovo ordine online del servizio; solo al traguardo si leggono gli ordini una volta e l'id del millesimo si salva in `settings/app.millesimoOrderId` (solo l'id: il documento è pubblico).
+1. Contano gli ordini arrivati dal sito come nel totale delle Statistiche (tutti tranne `channel: "banco"`, importo > 0), in ordine di arrivo (`createdAt`); gli annullati vengono eliminati e non contano. Niente sul sito clienti.
+2. Costi contenuti: due conteggi aggregati (`getCountFromServer`, tutti − banco) all'apertura degli Ordini e a ogni nuovo ordine online del servizio; solo al traguardo si leggono gli ordini una volta e l'id del millesimo si salva in `settings/app.millesimoOrderId` (solo l'id: il documento è pubblico).
 3. Se l'ordine salvato viene eliminato, l'id si toglie e il millesimo si ricalcola.
 4. Badge ambra con coppa "1000° ordine" accanto al nome in Ordini e in Incassi.
 

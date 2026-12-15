@@ -18,6 +18,11 @@ describe("traguardo ordini online", () => {
     const list = [o("zero", 50, 0), o("nodata", null), o("a", 100), o("b", 200)];
     expect(ennesimoPerPagamento(list, 2)).toBe("b");
   });
+  it("esclude gli ordini battuti al banco, include quelli senza canale (vecchi)", () => {
+    const list = [{ ...o("banco", 50), channel: "banco" }, o("vecchio", 100), { ...o("web", 200), channel: "prenotazione" }];
+    expect(ennesimoPerPagamento(list, 1)).toBe("vecchio");
+    expect(ennesimoPerPagamento(list, 2)).toBe("web");
+  });
   it("a parità di orario decide il codice ordine", () => {
     expect(ennesimoPerPagamento([o("x", 100, 20, 7), o("y", 100, 20, 3)], 1)).toBe("y");
   });
