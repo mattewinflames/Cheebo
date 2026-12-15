@@ -13,7 +13,7 @@
 
 import {
   collection, doc, onSnapshot, query, where,
-  runTransaction, updateDoc, serverTimestamp, getDocs, writeBatch,
+  runTransaction, updateDoc, serverTimestamp, getDocs, writeBatch, getCountFromServer, getDoc,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import type { Service } from "./dispatch";
@@ -305,3 +305,37 @@ export async function startCheckout(req: BookingReq): Promise<CheckoutResult> {
   }
 }
 
+
+/* ----------------------------------------------------------------------------
+   TRAGUARDO 1000 ORDINI ONLINE (solo admin)
+   Contano gli ordini pagati online (`pay: "online"`, creati dal webhook al
+   pagamento), in ordine di pagamento (`createdAt`). Gli ordini annullati
+   vengono eliminati, quindi non contano. Per non leggere ogni volta tutti gli
+   ordini si usa un conteggio aggregato (1 lettura ogni 1000 voci); solo quando
+   si arriva al traguardo si cercano gli ordini una volta e l'id del millesimo
+   si salva nelle impostazioni.
+   ---------------------------------------------------------------------------- */
+export const TRAGUARDO_ORDINI_ONLINE = 1000;
+const onlineQuery = () => query(collection(db, "orders"), where("pay", "==", "online"));
+
+export async function contaOrdiniOnline(): Promise<number> {
+  return (await getCountFromServer(onlineQuery())).data().count;
+}
+
+type ConData = { id: string; total?: number; code?: number; createdAt?: { toMillis?: () => number } };
+/** n-esimo ordine (1 = il primo) per ora di pagamento; null se non ancora raggiunto. */
+export function ennesimoPerPagamento(orders: ConData[], n: number): string | null {
+  const validi = orders
+    .filter((o) => (o.total ?? 0) > 0 && typeof o.createdAt?.toMillis === "function")
+    .sort((a, b) => (a.createdAt!.toMillis!() - b.createdAt!.toMillis!()) || ((a.code ?? 0) - (b.code ?? 0)) || a.id.localeCompare(b.id));
+  return validi[n - 1]?.id ?? null;
+}
+
+export async function trovaOrdineOnline(n: number): Promise<string | null> {
+  const snap = await getDocs(onlineQuery());
+  return ennesimoPerPagamento(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ConData, "id">) })), n);
+}
+
+export async function esisteOrdine(id: string): Promise<boolean> {
+  return (await getDoc(doc(db, "orders", id))).exists();
+}

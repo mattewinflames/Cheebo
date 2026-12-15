@@ -47,6 +47,17 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #77 — Badge "1000° ordine" (solo admin)
+**Tipo:** feature · **Stato:** ✅ fatto
+**File:** `src/lib/orders.ts` (`contaOrdiniOnline`, `ennesimoPerPagamento`, `trovaOrdineOnline`, `esisteOrdine`), `src/lib/settings.ts` (`millesimoOrderId`, `clearMillesimo`), `src/pages/AdminCassa.tsx` (`MillesimoBadge`, Ordini, Incassi), `src/lib/millesimo.test.ts` (nuovo)
+**Verifica:** tsc app ✓ · tsc api ✓ · 4 test nuovi ✓ · build ✓
+
+Richiesta del locale: riconoscere il millesimo ordine online. Scelta grafica: solo il badge accanto al nome (proposta A).
+1. Contano gli ordini pagati online (`pay: "online"`), in ordine di pagamento (`createdAt`); gli annullati vengono eliminati e non contano. Niente sul sito clienti.
+2. Costi contenuti: conteggio aggregato (`getCountFromServer`) all'apertura degli Ordini e a ogni nuovo ordine online del servizio; solo al traguardo si leggono gli ordini una volta e l'id del millesimo si salva in `settings/app.millesimoOrderId` (solo l'id: il documento è pubblico).
+3. Se l'ordine salvato viene eliminato, l'id si toglie e il millesimo si ricalcola.
+4. Badge ambra con coppa "1000° ordine" accanto al nome in Ordini e in Incassi.
+
 ### #76 — Patty di base e formati ordinabili per ogni panino
 **Tipo:** feature · **Stato:** ✅ fatto
 **File:** `src/lib/menu.ts` (`basePatty`, `upgrades`, `availableFormats`, `resolveFormat`, `formatSurcharge`), `src/lib/booking.ts`, `src/pages/AdminCassa.tsx` (`FormatiEditor`, popup cassa, riga menu), `src/pages/Prenotazioni.tsx`, `src/lib/formati.test.ts` (nuovo)

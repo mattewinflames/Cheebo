@@ -39,6 +39,9 @@ export interface AppSettings {
    *  L'orario mostrato al cliente è la FINE della finestra (windowEndMin).
    *  Il banco non è toccato: le fasce restano libere per gli acquisti in loco. */
   blockedSlots: Record<string, number[]>;
+  /** Id dell'ordine che ha raggiunto il traguardo dei 1000 ordini online
+   *  (solo l'id: questo documento è leggibile da tutti, niente dati personali). */
+  millesimoOrderId?: string;
 }
 
 /** Valori usati quando il documento non esiste ancora o non è leggibile.
@@ -76,6 +79,11 @@ export function subscribeSettings(cb: (s: AppSettings) => void): () => void {
 /** Aggiorna una o più impostazioni (merge). Richiede un admin loggato. */
 export async function saveSettings(patch: Partial<AppSettings>): Promise<void> {
   await setDoc(ref(), patch, { merge: true });
+}
+
+/** Toglie il millesimo salvato (l'ordine non esiste più: verrà ricalcolato). */
+export async function clearMillesimo(): Promise<void> {
+  await setDoc(ref(), { millesimoOrderId: deleteField() }, { merge: true });
 }
 
 /** Finestre bloccate di un servizio, ripulite da valori non validi. */

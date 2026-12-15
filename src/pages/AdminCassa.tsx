@@ -3,14 +3,14 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } fr
 import { auth } from "../lib/firebase";
 import { upcomingSessions, resolveService, dateKey, minWindowNow, sessionsBetween, formatServiceKey, isPastServiceKey, compareServiceKeys, SERVICE_LABELS, type UpcomingSession } from "../lib/schedule";
 import { CAP, totalWindows, windowStartMin, windowEndMin, planFirst, fmt, type Service } from "../lib/dispatch";
-import { subscribeOrders, subscribeLedger, subscribeHoldsConfirmed, setStatus, submitBooking, type Order, type OrderStatus, type PayMethod, type Tender } from "../lib/orders";
+import { subscribeOrders, subscribeLedger, subscribeHoldsConfirmed, setStatus, submitBooking, contaOrdiniOnline, trovaOrdineOnline, esisteOrdine, TRAGUARDO_ORDINI_ONLINE, type Order, type OrderStatus, type PayMethod, type Tender } from "../lib/orders";
 import { subscribeMenu, saveItem, setActive, removeItem, saveMenuOrder } from "../lib/menuStore";
 import { planMenuMove, canMoveTo } from "../lib/menuOrder";
 import { fetchOrdersRange, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
 import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat } from "../lib/analytics";
 import { type UpgradeId, euro, isPanino, hasFormats, availableFormats, baseFormat, basePattyOf, resolveFormat, formatSurcharge, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
-import { ClipboardList, UtensilsCrossed, LogOut, Flame, Clock, Printer, Check, ChevronRight, Store, Pencil, Trash2, X, GripVertical, Leaf, RotateCcw, Wallet, Calendar, ChevronDown, Banknote, CreditCard, Receipt, ShoppingBag, AlertTriangle, Download, Settings, BarChart2, Lock, CalendarClock, Power } from "lucide-react";
-import { subscribeSettings, saveSettings, saveBlockedWindows, blockedWindowsOf, DEFAULT_SETTINGS, type AppSettings } from "../lib/settings";
+import { Trophy, ClipboardList, UtensilsCrossed, LogOut, Flame, Clock, Printer, Check, ChevronRight, Store, Pencil, Trash2, X, GripVertical, Leaf, RotateCcw, Wallet, Calendar, ChevronDown, Banknote, CreditCard, Receipt, ShoppingBag, AlertTriangle, Download, Settings, BarChart2, Lock, CalendarClock, Power } from "lucide-react";
+import { subscribeSettings, saveSettings, clearMillesimo, saveBlockedWindows, blockedWindowsOf, DEFAULT_SETTINGS, type AppSettings } from "../lib/settings";
 import { bluetoothSupported, printESCPOS } from "../lib/bluetoothPrinter";
 import { logBLE } from "../lib/bleLogger";
 
@@ -99,7 +99,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
           <div style={{ position: "relative", zIndex: 1 }}>
           {tab === "cassa" && settings.cassaEnabled ? <CassaSection />
             : tab === "ordini" ? <OrdiniSection settings={settings} />
-            : tab === "incassi" ? <IncassiSection />
+            : tab === "incassi" ? <IncassiSection millesimoId={settings.millesimoOrderId} />
             : tab === "menu" ? <MenuSection />
             : tab === "stats" ? <StatisticheSection />
             : tab === "disponibilita" ? <DisponibilitaSection settings={settings} />
@@ -1089,6 +1089,16 @@ function CassaSection() {
    dalla sezione Menu). Poi entra nell'ultimo segmento della chiave riga (già
    predisposto) e nell'etichetta. Non incide su patty né prezzo.
    ---------------------------------------------------------------------------- */
+/** Badge del millesimo ordine online (solo admin). */
+function MillesimoBadge() {
+  return (
+    <span title="Millesimo ordine online pagato" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color: "#8A4F06",
+      background: C.amberBg, border: "1px solid #F5C77E", borderRadius: 20, padding: "2px 8px", whiteSpace: "nowrap", verticalAlign: 2 }}>
+      <Trophy size={12} /> 1000° ordine
+    </span>
+  );
+}
+
 function Lbl({ children }: { children: React.ReactNode }) {
   return <div style={{ fontSize: 10.5, letterSpacing: 1.3, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 7 }}>{children}</div>;
 }
@@ -1311,6 +1321,27 @@ function OrdiniSection({ settings }: { settings: AppSettings }) {
       () => setLoadErr("Impossibile caricare gli ordini. Controlla la connessione e riprova."));
   }, [sessionKey]);
   useEffect(() => { if (service && sessionKey) return subscribeLedger(sessionKey, totalWindows(service), setLedger); }, [sessionKey, service?.startMin]);
+
+  /* Traguardo 1000 ordini online: conteggio aggregato all'apertura e a ogni
+     nuovo ordine online del servizio; raggiunto il traguardo si salva l'id
+     del millesimo. Se quell'ordine viene poi eliminato (annullato), si ricalcola. */
+  const millesimoId = settings.millesimoOrderId;
+  const onlineInSessione = orders.filter((o) => o.pay === "online").length;
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        if (millesimoId) {
+          if (!(await esisteOrdine(millesimoId)) && vivo) await clearMillesimo();
+          return;
+        }
+        if ((await contaOrdiniOnline()) < TRAGUARDO_ORDINI_ONLINE || !vivo) return;
+        const id = await trovaOrdineOnline(TRAGUARDO_ORDINI_ONLINE);
+        if (id && vivo) await saveSettings({ millesimoOrderId: id });
+      } catch (e) { console.warn("[Cheebo] traguardo 1000 ordini", e); }
+    })();
+    return () => { vivo = false; };
+  }, [millesimoId, onlineInSessione]);
   useEffect(() => {
     if (!sessionKey || !service) return;
     const n = totalWindows(service);
@@ -1581,7 +1612,7 @@ function OrdiniSection({ settings }: { settings: AppSettings }) {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 13, fontWeight: 800, color: "#fff", background: C.ink, borderRadius: 7, padding: "2px 8px" }}>#{o.code ?? "—"}</span><span style={{ fontWeight: 700, fontSize: 16 }}>{o.name}</span><Badge color={st.color}>{st.label}</Badge>
+                        <span style={{ fontSize: 13, fontWeight: 800, color: "#fff", background: C.ink, borderRadius: 7, padding: "2px 8px" }}>#{o.code ?? "—"}</span><span style={{ fontWeight: 700, fontSize: 16 }}>{o.name}</span>{o.id === millesimoId && <MillesimoBadge />}<Badge color={st.color}>{st.label}</Badge>
                         {o.channel === "banco" && <span style={{ fontSize: 10.5, fontWeight: 700, color: "#8A5B12", background: "#FFF3DF", border: `1px solid #F0D9AE`, borderRadius: 20, padding: "2px 8px", display: "inline-flex", alignItems: "center", gap: 3 }}><Store size={10} /> Banco</span>}
                         <PagamentoBadge pay={o.pay} tender={o.tender} small />
                       </div>
@@ -1687,7 +1718,7 @@ function OrdiniSection({ settings }: { settings: AppSettings }) {
 }
 
 /* ---------------- INCASSI ---------------- */
-function IncassiSection() {
+function IncassiSection({ millesimoId }: { millesimoId?: string }) {
   const oggi = new Date().toISOString().slice(0, 10);
   const [from, setFrom] = useState(oggi);
   const [to, setTo]     = useState(oggi);
@@ -1754,7 +1785,7 @@ function IncassiSection() {
           {rows.map((o, i) => (
             <div key={o.id} style={{ display: "flex", alignItems: "center", padding: "11px 14px", borderTop: i === 0 ? "none" : `1px solid ${C.line}`, fontSize: 14 }}>
               <span style={{ flex: 1, fontWeight: 600, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                <span style={{ color: C.muted, fontWeight: 700 }}>#{o.code ?? "—"}</span> {o.name}
+                <span style={{ color: C.muted, fontWeight: 700 }}>#{o.code ?? "—"}</span> {o.name}{o.id === millesimoId && <> <MillesimoBadge /></>}
               </span>
               <span style={{ width: 130, textAlign: "center", color: C.muted, fontSize: 12 }}>
                 {o.serviceKey.slice(0, 10)} {o.serviceKey.split("-").slice(3).join("-")}
