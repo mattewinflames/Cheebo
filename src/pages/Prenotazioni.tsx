@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { upcomingSessions, minWindowNow, isOnlyClosedPause } from "../lib/schedule";
 import {
-  FORMATS, EXTRA, hasFormats, euro, ingredientsOf, menuDrinkSurcharge,
+  FORMATS, EXTRA, hasFormats, availableFormats, baseFormat, resolveFormat, formatSurcharge, euro, ingredientsOf, menuDrinkSurcharge,
   cartKey, cartPrice, cartLineOf,
   cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, isSpecialActive, specialLeft, SPECIAL_LOW,
   type FormatId, type CartType, type CartLine, type MenuItem, type PaninoConfig, type CartReq,
@@ -730,21 +730,21 @@ function BurgerCard({ item, drinks, cart, onAdd, bare, maxQty, esaurito }: {
   esaurito?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [fmtId, setFmtId] = useState<FormatId>("singolo");
+  const [fmtId, setFmtId] = useState<FormatId>(() => baseFormat(item));
   const [type, setType] = useState<CartType>("panino");
   const [drinkId, setDrinkId] = useState<string>("");
   const [ex, setEx] = useState<Record<string, number>>({});
   const [removed, setRemoved] = useState<string[]>([]);
   const [swaps, setSwaps] = useState<string[]>([]);
   const [sideChoice, setSideChoice] = useState<"normali" | "dolci">("normali");
-  const f = FORMATS[hasFormats(item) ? fmtId : "singolo"];
+  const f = FORMATS[resolveFormat(item, fmtId)];
   const ingredients = ingredientsOf(item);
   // bibita compresa: la prima senza sovrapprezzo, altrimenti la prima disponibile
   const drink = drinks.find((d) => d.id === drinkId)
              ?? drinks.find((d) => menuDrinkSurcharge(d) === 0)
              ?? drinks[0];
   const cfg: PaninoConfig = {
-    item, format: hasFormats(item) ? fmtId : "singolo", type, drink,
+    item, format: resolveFormat(item, fmtId), type, drink,
     extras: EXTRA.map((e) => ({ ...e, q: ex[e.id] || 0 })).filter((e) => e.q > 0),
     removed, swaps, sideChoice,
   };
@@ -772,7 +772,7 @@ function BurgerCard({ item, drinks, cart, onAdd, bare, maxQty, esaurito }: {
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
   }, [open]);
-  const reset = () => { setOpen(false); setEx({}); setRemoved([]); setSwaps([]); setDrinkId(""); setType("panino"); setFmtId("singolo"); setSideChoice("normali"); };
+  const reset = () => { setOpen(false); setEx({}); setRemoved([]); setSwaps([]); setDrinkId(""); setType("panino"); setFmtId(baseFormat(item)); setSideChoice("normali"); };
   const add = () => {
     const line = cartLineOf(cfg);
     // per gli special non si può superare i pezzi rimasti (il controllo vero
@@ -818,7 +818,7 @@ function BurgerCard({ item, drinks, cart, onAdd, bare, maxQty, esaurito }: {
             <div style={{ overflowY: "auto", padding: "8px 20px 14px", flex: 1 }}>
               {/* 1 · che prodotto è: formato (= patty) e tipo, vicini */}
               {hasFormats(item) && <Label>Formato</Label>}
-              {hasFormats(item) && <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>{(Object.keys(FORMATS) as FormatId[]).map((id) => <button key={id} onClick={() => setFmtId(id)} style={chip(fmtId === id)}>{FORMATS[id].label}{FORMATS[id].surcharge ? <span style={{ opacity: 0.7 }}> +{FORMATS[id].surcharge}</span> : null}</button>)}</div>}
+              {hasFormats(item) && <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>{availableFormats(item).map((id) => <button key={id} onClick={() => setFmtId(id)} style={chip(resolveFormat(item, fmtId) === id)}>{FORMATS[id].label}{formatSurcharge(item, id) ? <span style={{ opacity: 0.7 }}> +{formatSurcharge(item, id)}</span> : null}</button>)}</div>}
               <Label>Tipo</Label>
               <div style={{ display: "flex", gap: 7 }}>
                 <button onClick={() => setType("panino")} style={chip(type === "panino")}>Solo panino</button>

@@ -47,6 +47,18 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #76 — Patty di base e formati ordinabili per ogni panino
+**Tipo:** feature · **Stato:** ✅ fatto
+**File:** `src/lib/menu.ts` (`basePatty`, `upgrades`, `availableFormats`, `resolveFormat`, `formatSurcharge`), `src/lib/booking.ts`, `src/pages/AdminCassa.tsx` (`FormatiEditor`, popup cassa, riga menu), `src/pages/Prenotazioni.tsx`, `src/lib/formati.test.ts` (nuovo)
+**Verifica:** tsc app ✓ · tsc api ✓ · 7 test nuovi ✓ · build ✓ · banco di prova: modulo admin (mobile) e salvataggio ✓
+
+Richiesta: nuovo panino fisso con 2 patty di base; la piastra deve contarli e il locale deve poter scegliere se un panino può essere doppio/triplo.
+1. **Patty di base** (1–3, default 1) per tutti i panini non special: fissa il formato a listino (2 → Doppio), che costa il prezzo indicato. La piastra conta i patty del formato scelto (base 2 → 2, triplo → 3).
+2. **Spunte "Ordinabile anche come" Doppio / Triplo** su tutti i panini (anche Burgers). Il formato già compreso nella base è spuntato e bloccato ("di base"). Supplementi standard sui formati superiori: doppio +2 €, triplo +4 € (anche partendo da 2 patty, deciso col cliente).
+3. **Voci esistenti**: senza `upgrades` vale la regola storica (smash: tutti i formati; Burgers e `singleFormatOnly`: solo base); aprendole in admin le spunte riflettono questa situazione e al salvataggio diventano esplicite.
+4. **Server**: `resolveFormat` accetta solo i formati consentiti, altrimenti forza il formato base (prezzo e patty ricalcolati lato server).
+5. Sito e cassa mostrano solo i formati ordinabili; l'etichetta in comanda riporta il formato solo se il panino ne ha più di uno. Gli special restano col proprio "Patty per pezzo".
+
 ### #75 — Menu admin: voci trascinabili (anche tra Smashburgers e Burgers); fix campi numerici dello special
 **Tipo:** feature + fix · **Stato:** ✅ fatto
 **File:** `src/lib/menuOrder.ts` (nuovo, + test), `src/lib/menuStore.ts` (`saveMenuOrder`), `src/pages/AdminCassa.tsx` (`MenuSection`, `MenuRow`, `IntInput`, `SpecialEditor`)

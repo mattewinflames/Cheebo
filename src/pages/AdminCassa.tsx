@@ -8,7 +8,7 @@ import { subscribeMenu, saveItem, setActive, removeItem, saveMenuOrder } from ".
 import { planMenuMove, canMoveTo } from "../lib/menuOrder";
 import { fetchOrdersRange, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
 import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat } from "../lib/analytics";
-import { euro, isPanino, hasFormats, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
+import { type UpgradeId, euro, isPanino, hasFormats, availableFormats, baseFormat, basePattyOf, resolveFormat, formatSurcharge, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
 import { ClipboardList, UtensilsCrossed, LogOut, Flame, Clock, Printer, Check, ChevronRight, Store, Pencil, Trash2, X, GripVertical, Leaf, RotateCcw, Wallet, Calendar, ChevronDown, Banknote, CreditCard, Receipt, ShoppingBag, AlertTriangle, Download, Settings, BarChart2, Lock, CalendarClock, Power } from "lucide-react";
 import { subscribeSettings, saveSettings, saveBlockedWindows, blockedWindowsOf, DEFAULT_SETTINGS, type AppSettings } from "../lib/settings";
 import { bluetoothSupported, printESCPOS } from "../lib/bluetoothPrinter";
@@ -1093,7 +1093,7 @@ function Lbl({ children }: { children: React.ReactNode }) {
   return <div style={{ fontSize: 10.5, letterSpacing: 1.3, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 7 }}>{children}</div>;
 }
 function PaninoPopup({ item, drinks, onAdd, onClose }: { item: MenuItem; drinks: MenuItem[]; onAdd: (c: PaninoConfig) => void; onClose: () => void }) {
-  const [fmtId, setFmtId] = useState<FormatId>("singolo");
+  const [fmtId, setFmtId] = useState<FormatId>(() => baseFormat(item));
   const [type, setType] = useState<CartType>("panino");
   const [drinkId, setDrinkId] = useState<string>("");
   const [removed, setRemoved] = useState<string[]>([]);
@@ -1102,7 +1102,8 @@ function PaninoPopup({ item, drinks, onAdd, onClose }: { item: MenuItem; drinks:
   const drink = drinks.find((d) => d.id === drinkId)
              ?? drinks.find((d) => menuDrinkSurcharge(d) === 0)
              ?? drinks[0];
-  const cfg: PaninoConfig = { item, format: hasFormats(item) ? fmtId : "singolo", type, drink, removed, swaps };
+  const fmt = resolveFormat(item, fmtId);
+  const cfg: PaninoConfig = { item, format: fmt, type, drink, removed, swaps };
   const toggleRm = (ing: string) => setRemoved((r) => r.includes(ing) ? r.filter((x) => x !== ing) : [...r, ing]);
   const toggleSwap = (id: string) => setSwaps((v) => v.includes(id) ? v.filter((x) => x !== id) : [...v, id]);
   useEffect(() => {
@@ -1112,7 +1113,7 @@ function PaninoPopup({ item, drinks, onAdd, onClose }: { item: MenuItem; drinks:
   }, [onClose]);
 
   const price = cartPrice(cfg);
-  const patty = griddlePatty(item, fmtId);
+  const patty = griddlePatty(item, fmt);
   const pick = (on: boolean): React.CSSProperties => ({
     flex: 1, padding: "13px 8px", borderRadius: 10, fontSize: 14.5, fontWeight: 700, cursor: "pointer",
     border: `1px solid ${on ? C.blue : C.line}`, background: on ? C.blue : C.bg, color: on ? "#fff" : C.ink,
@@ -1137,11 +1138,11 @@ function PaninoPopup({ item, drinks, onAdd, onClose }: { item: MenuItem; drinks:
           {/* 1 · che prodotto è: patty e tipo, vicini */}
           {hasFormats(item) && <><Lbl>Patty per hamburger</Lbl>
           <div style={{ display: "flex", gap: 7, marginBottom: 14 }}>
-            {(Object.keys(FORMATS) as FormatId[]).map((f) => (
-              <button key={f} onClick={() => setFmtId(f)} style={pick(fmtId === f)}>
+            {availableFormats(item).map((f) => (
+              <button key={f} onClick={() => setFmtId(f)} style={pick(fmt === f)}>
                 {FORMATS[f].label}
                 <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.75, marginTop: 2 }}>
-                  {FORMATS[f].patty} patty{FORMATS[f].surcharge ? ` · +${FORMATS[f].surcharge}€` : ""}
+                  {FORMATS[f].patty} patty{formatSurcharge(item, f) ? ` · +${formatSurcharge(item, f)}€` : ""}
                 </div>
               </button>
             ))}
@@ -2351,7 +2352,8 @@ function MenuSection() {
   useEffect(() => subscribeMenu(setItems, false), []);
   const activeCount = items.filter((i) => i.active).length;
   const blank = (type: MenuType): EditItem => isPanino(type)
-    ? { id: "new_" + Date.now(), type, name: "", desc: "", solo: 0, menu: 0, veg: false, griddle: type === "smash", allergens: [], active: true, order: items.length, _new: true, allergStr: "" }
+    ? { id: "new_" + Date.now(), type, name: "", desc: "", solo: 0, menu: 0, veg: false, griddle: type === "smash", allergens: [], active: true, order: items.length, _new: true, allergStr: "",
+        basePatty: 1, upgrades: type === "smash" ? ["doppio", "triplo"] : [] }
     : { id: "new_" + Date.now(), type, name: "", price: 0, active: true, order: items.length, _new: true };
 
   const [archivioAperto, setArchivioAperto] = useState(false);
@@ -2426,7 +2428,9 @@ function MenuSection() {
   };
   const dropLine = <div aria-hidden="true" style={{ height: 3, borderRadius: 2, background: C.blue, margin: "-1px 0" }} />;
   const toEdit = (it: MenuItem, patch: Partial<EditItem> = {}): EditItem =>
-    ({ ...it, griddle: occupiesGriddle(it), allergStr: (it.allergens ?? []).join(","), ...patch });
+    ({ ...it, griddle: occupiesGriddle(it), allergStr: (it.allergens ?? []).join(","),
+       ...(isPanino(it.type) ? { basePatty: basePattyOf(it), upgrades: availableFormats(it).filter((f): f is UpgradeId => f !== baseFormat(it)) } : {}),
+       ...patch });
   const blankArchivio = (): EditItem => ({
     id: "new_" + Date.now(), type: "smash", name: "", desc: "", solo: 0, menu: 0, veg: false, griddle: true, allergens: [],
     active: false, order: items.length, _new: true, _archivio: true, allergStr: "", special: { serviceKeys: [], stock: 20 },
@@ -2435,8 +2439,11 @@ function MenuSection() {
   const save = async (e: EditItem) => {
     const { _new, _archivio, allergStr, ...rest } = e;
     const base = { ...rest } as MenuItem;
-    if (isPanino(e.type)) base.allergens = (allergStr ?? "").split(",").map((s) => Number(s.trim())).filter((x) => !Number.isNaN(x));
-    else delete base.griddle; // il flag piastra non ha senso su sides/dolci/drink
+    if (isPanino(e.type)) {
+      base.allergens = (allergStr ?? "").split(",").map((s) => Number(s.trim())).filter((x) => !Number.isNaN(x));
+      base.basePatty = basePattyOf(base);
+      base.upgrades = (base.upgrades ?? []).filter((f) => FORMATS[f].patty > base.basePatty!);
+    } else delete base.griddle; // il flag piastra non ha senso su sides/dolci/drink
     // special: le sessioni dei giorni passati non servono più (le statistiche
     // leggono gli ordini, non questo elenco) → si tolgono al salvataggio
     if (base.special) base.special = { ...base.special, serviceKeys: [...new Set(base.special.serviceKeys)].filter((k) => !isPastServiceKey(k)).sort(compareServiceKeys) };
@@ -2546,7 +2553,7 @@ function MenuRow({ item, onToggle, onEdit, onGrip, dragging, canDrag }: {
           {off && <span style={{ fontSize: 10, fontWeight: 700, color: C.muted, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 20, padding: "1px 8px" }}>NON IN VENDITA</span>}
         </div>
         {panino && <div style={{ fontSize: 12, color: C.muted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.desc}</div>}
-        <div style={{ fontSize: 12.5, color: item.special ? C.amber : C.blue, fontWeight: 600, marginTop: 3 }}>{item.special ? `★ special · ${euro(item.solo ?? 0)}` : panino ? `solo ${euro(item.solo ?? 0)} · menu ${euro(item.menu ?? 0)}` : euro(item.price ?? 0)}</div>
+        <div style={{ fontSize: 12.5, color: item.special ? C.amber : C.blue, fontWeight: 600, marginTop: 3 }}>{item.special ? `★ special · ${euro(item.solo ?? 0)}` : panino ? `solo ${euro(item.solo ?? 0)} · menu ${euro(item.menu ?? 0)}${basePattyOf(item) > 1 ? ` · ${basePattyOf(item)} patty` : ""}` : euro(item.price ?? 0)}</div>
       </div>
       <Switch on={item.active} onClick={onToggle} />
       <button onClick={onEdit} style={{ width: 34, height: 34, borderRadius: 9, background: C.surface, border: `1px solid ${C.line}`, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}><Pencil size={15} color={C.ink} /></button>
@@ -2738,6 +2745,59 @@ function SpecialEditor({ special, griddle, active, sessioni, onChange }: {
   );
 }
 
+/* Formati di un panino: patty di base (fissa il formato a listino) e spunte
+   per i formati superiori. Il formato base costa il prezzo di listino; doppio
+   e triplo hanno i supplementi standard. Gli special hanno il proprio campo
+   "Patty per pezzo" e nessun formato. */
+function FormatiEditor({ item, onChange }: { item: EditItem; onChange: (e: EditItem) => void }) {
+  const base = basePattyOf(item);
+  const ups = item.upgrades ?? [];
+  const setBase = (n: number) => onChange({ ...item, basePatty: n, upgrades: ups.filter((f) => FORMATS[f].patty > n) });
+  const toggle = (f: UpgradeId) => onChange({ ...item, upgrades: ups.includes(f) ? ups.filter((x) => x !== f) : [...ups, f].sort((a, b) => FORMATS[a].patty - FORMATS[b].patty) });
+  const chip = (on: boolean, disabled = false): React.CSSProperties => ({
+    display: "inline-flex", alignItems: "center", gap: 7, padding: "7px 11px", borderRadius: 9, fontSize: 13, fontWeight: 600,
+    border: `1px solid ${on ? C.blue : C.line}`, background: on ? "#EEF0FB" : C.bg, color: on ? C.blue : C.ink,
+    cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.55 : 1, userSelect: "none",
+  });
+  const baseF = baseFormat(item);
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ display: "flex", gap: 22, flexWrap: "wrap", rowGap: 10 }}>
+        <div>
+          <div style={{ fontSize: 10.5, letterSpacing: 1.2, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 6 }}>Patty di base</div>
+          <div role="radiogroup" aria-label="Patty di base" style={{ display: "flex", gap: 6 }}>
+            {[1, 2, 3].map((n) => (
+              <button key={n} type="button" role="radio" aria-checked={base === n} onClick={() => setBase(n)}
+                style={{ ...chip(base === n), width: 40, justifyContent: "center", padding: "7px 0" }}>{n}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: 10.5, letterSpacing: 1.2, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 6 }}>Ordinabile anche come</div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(["doppio", "triplo"] as UpgradeId[]).map((f) => {
+              const diBase = FORMATS[f].patty <= base;
+              const on = diBase ? FORMATS[f].patty === base : ups.includes(f);
+              return (
+                <label key={f} style={chip(on, diBase)} title={diBase ? "Formato già compreso nel panino" : undefined}>
+                  <input type="checkbox" checked={on} disabled={diBase} onChange={() => toggle(f)}
+                    style={{ width: 15, height: 15, margin: 0, accentColor: C.blue }} />
+                  {FORMATS[f].label}
+                  <span style={{ fontWeight: 500, opacity: 0.7 }}>{FORMATS[f].patty === base ? "di base" : diBase ? "—" : `+${FORMATS[f].surcharge}€`}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <div style={{ fontSize: 11.5, color: C.muted, marginTop: 6, lineHeight: 1.45 }}>
+        A listino è <b>{FORMATS[baseF].label}</b> ({base} patty) al prezzo indicato
+        {item.griddle ? "" : " · non è «da piastra»: i patty non occupano la piastra"}.
+      </div>
+    </div>
+  );
+}
+
 function EditForm({ item, onChange, onSave, onCancel, onDelete, sessioni }: {
   item: EditItem; onChange: (e: EditItem) => void; onSave: (e: EditItem) => void;
   onCancel: () => void; onDelete?: () => void;
@@ -2763,6 +2823,7 @@ function EditForm({ item, onChange, onSave, onCancel, onDelete, sessioni }: {
           </div>
           {item.special && <div style={{ fontSize: 11.5, color: "#8A5B12", marginTop: 4 }}>Lo special è <b>fuori menù</b>: conta il prezzo «solo». Il prezzo menu è facoltativo e, se lasciato a 0, viene ignorato.</div>}
           <Field label="Allergeni (es. 1,3,7)"><input value={item.allergStr ?? ""} onChange={(e) => set("allergStr", e.target.value)} style={inp} /></Field>
+          {!item.special && <FormatiEditor item={item} onChange={onChange} />}
         </>
       ) : (
         <Field label="Prezzo (€)"><PriceInput value={item.price} onChange={(v) => set("price", v)} style={inp} ariaLabel="Prezzo" /></Field>

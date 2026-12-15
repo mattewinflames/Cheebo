@@ -29,12 +29,44 @@ export const EXTRA: ExtraItem[] = [
 // ---- Voce di menu (Firestore) ----
 export type MenuType = "smash" | "burger" | "side" | "dolce" | "drink" | "salsa";
 export const isPanino = (t: MenuType): boolean => t === "smash" || t === "burger";
-/** Il panino si vende in più formati (singolo/doppio/triplo)? Solo gli
- *  smashburger: i Burgers (pollo fritto, pulled pork, tofu) hanno un formato
- *  unico, come le voci con `singleFormatOnly`. Prima il sito mostrava il
- *  selettore a tutti e si potevano ordinare "Chicken triplo" a +4€. */
-export const hasFormats = (item: { type: MenuType; singleFormatOnly?: boolean }): boolean =>
-  item.type === "smash" && !item.singleFormatOnly;
+/* ----------------------------------------------------------------------------
+   FORMATI PER PANINO
+   - `basePatty` (1–3, default 1): patty del panino così com'è a listino. Il
+     formato base è quello con quel numero di patty (2 → "Doppio") e costa il
+     prezzo di listino.
+   - `upgrades`: formati superiori ordinabili (spunte "Doppio" / "Triplo" in
+     admin), con i supplementi standard (doppio +2 €, triplo +4 €).
+   - Voci salvate prima delle spunte (senza `upgrades`): smashburger con tutti
+     i formati, Burgers e `singleFormatOnly` solo il formato base. Prima il
+     sito mostrava il selettore a tutti e si potevano ordinare "Chicken
+     triplo" a +4 €.
+   ---------------------------------------------------------------------------- */
+export type UpgradeId = "doppio" | "triplo";
+type FormatInfo = { type: MenuType; basePatty?: number; upgrades?: UpgradeId[]; singleFormatOnly?: boolean };
+const FORMAT_ORDER: FormatId[] = ["singolo", "doppio", "triplo"];
+
+/** Patty di base del panino (1–3). */
+export const basePattyOf = (item: { basePatty?: number }): number =>
+  Math.max(1, Math.min(3, Math.round(item.basePatty ?? 1) || 1));
+/** Formato a listino: 1 patty → singolo, 2 → doppio, 3 → triplo. */
+export const baseFormat = (item: { basePatty?: number }): FormatId => FORMAT_ORDER[basePattyOf(item) - 1];
+
+/** Formati ordinabili, dal base in su. */
+export function availableFormats(item: FormatInfo): FormatId[] {
+  const base = baseFormat(item);
+  if (!isPanino(item.type)) return [base];
+  const above = FORMAT_ORDER.filter((f) => FORMATS[f].patty > FORMATS[base].patty);
+  if (item.upgrades) return [base, ...above.filter((f) => item.upgrades!.includes(f as UpgradeId))];
+  return item.type === "smash" && !item.singleFormatOnly ? [base, ...above] : [base];
+}
+/** Il panino ha più di un formato (selettore visibile e formato in etichetta)? */
+export const hasFormats = (item: FormatInfo): boolean => availableFormats(item).length > 1;
+/** Formato richiesto se consentito, altrimenti quello base (il server non si fida del client). */
+export const resolveFormat = (item: FormatInfo, req: FormatId): FormatId =>
+  availableFormats(item).includes(req) ? req : baseFormat(item);
+/** Supplemento del formato: 0 per il formato base, standard per quelli superiori. */
+export const formatSurcharge = (item: { basePatty?: number }, f: FormatId): number =>
+  f === baseFormat(item) ? 0 : FORMATS[f].surcharge;
 
 export interface MenuItem {
   id: string;
@@ -56,8 +88,12 @@ export interface MenuItem {
    *  alternative a un componente esistente, non aggiunte: per questo stanno
    *  in una sezione a sé e non fra gli extra. */
   swaps?: SwapOption[];
-  /** Se true, il panino esiste solo nel formato singolo — non mostrare il formato nell'etichetta. */
+  /** Vecchio flag "solo formato singolo": vale solo per le voci senza `upgrades`. */
   singleFormatOnly?: boolean;
+  /** Patty del panino a listino (1–3, default 1): fissa il formato base. */
+  basePatty?: number;
+  /** Formati superiori ordinabili (spunte Doppio/Triplo). Assente = regola storica. */
+  upgrades?: UpgradeId[];
   /** Proposta speciale a disponibilità limitata (vedi SpecialConfig). */
   special?: SpecialConfig;
   /** Scorta silenziosa: se impostata, l'item sparisce quando lo stock si esaurisce.
@@ -72,9 +108,9 @@ export interface MenuItem {
 
 export type CartType = "panino" | "menu";
 
-export function paninoPrice(p: { solo?: number; menu?: number }, format: FormatId, type: CartType, drinkSurcharge = 0): number {
+export function paninoPrice(p: { solo?: number; menu?: number; basePatty?: number }, format: FormatId, type: CartType, drinkSurcharge = 0): number {
   const base = (type === "menu" ? p.menu : p.solo) ?? 0;
-  return base + FORMATS[format].surcharge + (type === "menu" ? drinkSurcharge : 0);
+  return base + formatSurcharge(p, format) + (type === "menu" ? drinkSurcharge : 0);
 }
 
 /** Ingredienti togliibili di un panino. Finché il cliente non fornisce l'elenco
