@@ -2560,7 +2560,7 @@ function MenuSection() {
       </div>
 
       <div style={{ marginTop: 26, padding: "13px 15px", background: C.surface, border: `1px solid ${C.line}`, borderRadius: 12, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>
-        <b style={{ color: C.ink }}>Struttura standard automatica:</b> ogni panino è in formati Singolo · Doppio (+2€) · Triplo (+4€), con Solo panino / Menu e gli Extra.
+        <b style={{ color: C.ink }}>Struttura standard automatica:</b> ogni panino ha Solo panino / Menu e gli Extra. Il formato a listino dipende dai patty di base; Doppio (+2€) e Triplo (+4€) solo se spuntati nel panino.
       </div>
     </div>
   );
