@@ -9,6 +9,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { adminDb } from "./_lib/admin.js";
 import { ORDERS } from "./_lib/holds.js";
+import { CATEGORIA_ORDER, categoriaItem, menuRefs, toASCII, type Categoria, type MenuRef } from "./_lib/comandaCategorie.js";
 
 const MENU_COLLECTION = "menu";
 
@@ -25,48 +26,6 @@ function lr(left: string, right: string) {
   return left + " ".repeat(Math.max(1, spazio)) + right;
 }
 function dash() { return "-".repeat(W); }
-
-/** Converte i caratteri non-ASCII più comuni in equivalenti ASCII sicuri per ESC/POS. */
-function toASCII(text: string): string {
-  return text
-    .replace(/\u2122/g, "TM")
-    .replace(/\u00AE/g, "(R)")
-    .replace(/\u00A9/g, "(C)")
-    .replace(/\u00B7/g, "-")
-    .replace(/\u2022/g, "-")
-    .replace(/\u00D7/g, "x")
-    .replace(/[\u00E0\u00E1\u00E2\u00E3\u00E4\u00E5\u00C0\u00C1\u00C2\u00C3\u00C4\u00C5]/g, "a")
-    .replace(/[\u00E8\u00E9\u00EA\u00EB\u00C8\u00C9\u00CA\u00CB]/g, "e")
-    .replace(/[\u00EC\u00ED\u00EE\u00EF\u00CC\u00CD\u00CE\u00CF]/g, "i")
-    .replace(/[\u00F2\u00F3\u00F4\u00F5\u00F6\u00D2\u00D3\u00D4\u00D5\u00D6]/g, "o")
-    .replace(/[\u00F9\u00FA\u00FB\u00FC\u00D9\u00DA\u00DB\u00DC]/g, "u")
-    .replace(/[\u00FD\u00FF\u00DD]/g, "y")
-    .replace(/[\u00F1\u00D1]/g, "n")
-    .replace(/[\u00E7\u00C7]/g, "c")
-    .replace(/\u20AC/g, "EUR")
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[^\x00-\x7F]/g, " ");
-}
-
-// Mappa prefisso nome → categoria comanda (ordine di stampa)
-// La chiave è il prefisso lowercase dell'item (prima del " ·" o " +")
-// SPECIAL è sempre prima e compare solo se l'ordine contiene almeno uno special.
-const CATEGORIA_ORDER = ["SPECIAL", "BURGER", "SMASHBURGER", "SIDES", "SALSE", "DOLCI", "DRINKS"] as const;
-type Categoria = typeof CATEGORIA_ORDER[number];
-
-function categoriaItem(nome: string, specialNames: Set<string>): Categoria {
-  const n = nome.toLowerCase().replace(/^\d+[×x]\s*/, "").trim();
-  if (specialNames.has(n)) return "SPECIAL";
-  if (n.startsWith("classic") || n.startsWith("oklahoma") || n.startsWith("crispy") || n.startsWith("smash veg")) return "SMASHBURGER";
-  if (n.startsWith("chicken") || n.startsWith("pulled pork") || n.startsWith("burgerveg")) return "BURGER";
-  if (n.startsWith("tender") || n.startsWith("patatine") || n.startsWith("polpette") || n.startsWith("box patatine")) return "SIDES";
-  if (n.startsWith("salsa") || n.startsWith("ketchup") || n.startsWith("maionese") || n.startsWith("honey mustard") || n.startsWith("bbq") || n.startsWith("agrodolce") || n.startsWith("curry")) return "SALSE";
-  if (n.startsWith("nutellone") || n.startsWith("cookies") || n.startsWith("cinnamon")) return "DOLCI";
-  // drink: coca, fanta, 7up, the, acqua, iced tea, birra, ecc.
-  return "DRINKS";
-}
 
 /** Word-wrap: spezza solo tra parole, mai a metà */
 function wrap(text: string, maxLen: number, indent = ""): string[] {
@@ -99,7 +58,8 @@ function wrap(text: string, maxLen: number, indent = ""): string[] {
  * - extras    → parti dopo "·" che NON iniziano con "senza" → riga "* TESTO"
  * - rimozioni → parti dopo "senza"                         → riga "# NO TESTO"
  */
-function parseItem(raw: string): { qty: number; nome: string; menu: string | null; extras: string[]; rimozioni: string[] } {
+type Riga = { qty: number; nome: string; menu: string | null; extras: string[]; rimozioni: string[] };
+function parseItem(raw: string): Riga {
   // Estrai quantità PRIMA di toASCII (il simbolo × è U+00D7, toASCII lo converte in "x")
   const qtyMatch = raw.match(/^(\d+)[×x]\s*/i);
   const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 1;
@@ -139,35 +99,15 @@ function parseItem(raw: string): { qty: number; nome: string; menu: string | nul
   return { qty, nome, menu, extras, rimozioni };
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== "GET") return res.status(405).end();
 
-  const orderId = req.query.order_id;
-  if (typeof orderId !== "string" || !orderId)
-    return res.status(400).json({ error: "order_id mancante" });
-
-  const snap = await adminDb.collection(ORDERS).doc(orderId).get();
-  if (!snap.exists) return res.status(404).json({ error: "ordine non trovato" });
-
-  const o = snap.data() as {
+export type OrdineComanda = {
     code?: number; name: string; phone?: string; readyMin: number;
     items: string[]; total: number; serviceCharge?: number; pay: string;
     serviceKey?: string; createdAt?: { toDate?: () => Date };
   };
 
-  // Nomi lowercase di tutti gli item che hanno il campo `special` su Firestore.
-  // La query con "!= null" richiede un indice composito; se manca degradiamo
-  // silenziosamente a Set vuoto (la comanda esce uguale, senza sezione SPECIAL).
-  let specialNames = new Set<string>();
-  try {
-    const menuSnap = await adminDb.collection(MENU_COLLECTION).where("special", "!=", null).get();
-    specialNames = new Set<string>(
-      menuSnap.docs.map(d => ((d.data().name as string) ?? "").toLowerCase()).filter(Boolean)
-    );
-  } catch {
-    // indice mancante o permessi: nessun blocco, la comanda prosegue normalmente
-  }
-
+/** Testo della comanda (puro: niente accessi al database, testabile). */
+export function buildComandaTxt(o: OrdineComanda, menu: MenuRef[]): string {
   // Data servizio: "2026-09-05-Cena" → "5-set-2026"
   const MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
   const dataServizio = (() => {
@@ -186,12 +126,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   })();
 
   // Raggruppa items per categoria
-  const gruppi = new Map<Categoria, { qty: number; nome: string; menu: string | null; extras: string[]; rimozioni: string[] }[]>();
+  const gruppi = new Map<Categoria, Riga[]>();
   for (const cat of CATEGORIA_ORDER) gruppi.set(cat, []);
 
   for (const raw of o.items) {
     const parsed = parseItem(raw);
-    const cat = categoriaItem(parsed.nome, specialNames);
+    const cat = categoriaItem(parsed.nome, menu);
     gruppi.get(cat)!.push(parsed);
   }
 
@@ -210,46 +150,52 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     dash(),
   ];
 
-  // Sezioni per categoria
+  // Sezioni per categoria. I DRINKS escono una volta sola, in fondo: bibite
+  // ordinate a parte + bibite dei menu, sommate per nome (prima c'erano due
+  // sezioni DRINKS separate).
   let hasContent = false;
-  const bibiteMenu: string[] = [];
+  const pushRiga = (qty: number, testo: string) => {
+    const qtyStr = String(qty);
+    const prefixLen = qtyStr.length + 2;
+    const nomeLines = wrap(testo, W - prefixLen);
+    righe.push(qtyStr + "  " + (nomeLines[0] ?? ""));
+    for (let i = 1; i < nomeLines.length; i++) righe.push(" ".repeat(prefixLen) + nomeLines[i]);
+  };
+  const bibite = new Map<string, number>();                       // bibite semplici, sommate
+  const bibiteDettaglio: Riga[] = [];                             // bibite con aggiunte/rimozioni
   for (const cat of CATEGORIA_ORDER) {
     const items = gruppi.get(cat)!;
+    for (const it of items) {
+      if (it.menu) bibite.set(it.menu, (bibite.get(it.menu) ?? 0) + it.qty);
+    }
+    if (cat === "DRINKS") {
+      for (const it of items) {
+        if (!it.menu && !it.extras.length && !it.rimozioni.length) {
+          const k = it.nome.toUpperCase();
+          bibite.set(k, (bibite.get(k) ?? 0) + it.qty);
+        } else bibiteDettaglio.push(it);
+      }
+      continue;
+    }
     if (items.length === 0) continue;
     hasContent = true;
     righe.push(cat);
     for (const { qty, nome, menu, extras, rimozioni } of items) {
-      const qtyStr = String(qty);
-      const nomeUp = (menu ? "MENU " : "") + nome.toUpperCase();
-      const prefixLen = qtyStr.length + 2;
-      const nomeLines = wrap(nomeUp, W - prefixLen);
-      righe.push(qtyStr + "  " + (nomeLines[0] ?? ""));
-      for (let i = 1; i < nomeLines.length; i++) righe.push(" ".repeat(prefixLen) + nomeLines[i]);
-      // Extra: "   * TESTO"
-      for (const ex of extras) {
-        for (const r of wrap(ex, W - 4, "   * ")) righe.push(r);
-      }
-      // Rimozioni: una per riga "   # NO CIPOLLA"
-      for (const rm of rimozioni) {
-        for (const r of wrap(rm, W - 4, "   # ")) righe.push(r);
-      }
-      // Bibita del menu → accumulata in fondo
-      if (menu) bibiteMenu.push(...Array.from({ length: qty }, () => menu));
+      pushRiga(qty, (menu ? "MENU " : "") + nome.toUpperCase());
+      for (const ex of extras) for (const r of wrap(ex, W - 4, "   * ")) righe.push(r);          // "   * TESTO"
+      for (const rm of rimozioni) for (const r of wrap(rm, W - 4, "   # ")) righe.push(r);      // "   # NO CIPOLLA"
     }
     righe.push("");
   }
 
-  // Bibite dei menu — raggruppate per nome in fondo
-  if (bibiteMenu.length > 0) {
-    const conteggiate = new Map<string, number>();
-    for (const b of bibiteMenu) conteggiate.set(b, (conteggiate.get(b) ?? 0) + 1);
+  if (bibite.size > 0 || bibiteDettaglio.length > 0) {
+    hasContent = true;
     righe.push("DRINKS");
-    for (const [nome, qty] of conteggiate.entries()) {
-      const qtyStr = String(qty);
-      const prefixLen = qtyStr.length + 2;
-      const nomeLines = wrap(nome, W - prefixLen);
-      righe.push(qtyStr + "  " + (nomeLines[0] ?? ""));
-      for (let i = 1; i < nomeLines.length; i++) righe.push(" ".repeat(prefixLen) + nomeLines[i]);
+    for (const [nome, qty] of bibite.entries()) pushRiga(qty, nome);
+    for (const { qty, nome, menu, extras, rimozioni } of bibiteDettaglio) {
+      pushRiga(qty, (menu ? "MENU " : "") + nome.toUpperCase());
+      for (const ex of extras) for (const r of wrap(ex, W - 4, "   * ")) righe.push(r);
+      for (const rm of rimozioni) for (const r of wrap(rm, W - 4, "   # ")) righe.push(r);
     }
     righe.push("");
   }
@@ -273,7 +219,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     "",
   );
 
-  const txt = righe.join("\n");
+  return righe.join("\n");
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== "GET") return res.status(405).end();
+
+  const orderId = req.query.order_id;
+  if (typeof orderId !== "string" || !orderId)
+    return res.status(400).json({ error: "order_id mancante" });
+
+  const snap = await adminDb.collection(ORDERS).doc(orderId).get();
+  if (!snap.exists) return res.status(404).json({ error: "ordine non trovato" });
+
+  const o = snap.data() as OrdineComanda;
+
+  // Menu completo (poche decine di voci): la categoria di ogni riga si legge dal
+  // tipo della voce. Se la lettura fallisce si ripiega sui nomi noti.
+  let menu: MenuRef[] = [];
+  try {
+    const menuSnap = await adminDb.collection(MENU_COLLECTION).get();
+    menu = menuRefs(menuSnap.docs.map((d) => d.data()));
+  } catch (e) {
+    console.warn("[comanda] menu non leggibile, uso i nomi noti", e);
+  }
+
+  const txt = buildComandaTxt(o, menu);
   const filename = `comanda-${o.code ?? orderId.slice(0, 6)}.txt`;
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");

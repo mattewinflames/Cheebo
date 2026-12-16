@@ -47,6 +47,16 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #78 — Comanda: categorie lette dal menu (fine dei panini nuovi sotto DRINKS); una sola sezione DRINKS
+**Tipo:** fix · **Stato:** ✅ fatto
+**File:** `api/_lib/comandaCategorie.ts` (nuovo), `api/comanda-txt.ts` (`buildComandaTxt` puro), `src/lib/comanda.test.ts` (nuovo)
+**Verifica:** tsc app ✓ · tsc api ✓ · 4 test nuovi (incluso lo scontrino reale del 16/12) ✓ · build ✓
+
+Segnalazione: comanda ordine 4 del 16/12 con "LIL BRUCE DOPPIO" sotto DRINKS e due sezioni DRINKS. Succedeva a ogni voce nuova.
+1. Causa: la sezione si decideva da un elenco di nomi scritto nel codice (Classic, Oklahoma, …); tutto il resto finiva in DRINKS.
+2. Ora la comanda legge il menu (tipo della voce: smash, burger, side, salsa, dolce, drink; special → SPECIAL) e abbina la riga alla voce col nome più lungo che ne combacia l'inizio (accenti ignorati). L'elenco di nomi resta solo come ripiego per voci non più nel menu; un formato (singolo/doppio/triplo) in fondo indica comunque un panino.
+3. DRINKS una volta sola, in fondo: bibite ordinate a parte + bibite dei menu, sommate per nome.
+
 ### #77 — Badge "1000° ordine" (solo admin)
 **Tipo:** feature · **Stato:** ✅ fatto
 **File:** `src/lib/orders.ts` (`contaOrdiniOnline`, `ennesimoPerPagamento`, `trovaOrdineOnline`, `esisteOrdine`), `src/lib/settings.ts` (`millesimoOrderId`, `clearMillesimo`), `src/pages/AdminCassa.tsx` (`MillesimoBadge`, Ordini, Incassi), `src/lib/millesimo.test.ts` (nuovo)
