@@ -47,6 +47,13 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #79 — Statistiche: filtro "Da sempre"
+**Tipo:** feature · **Stato:** ✅ fatto
+**File:** `src/lib/export.ts` (`fetchPrimoGiorno`), `src/pages/AdminCassa.tsx` (`StatisticheSection`)
+**Verifica:** tsc app ✓ · build ✓
+
+Superati i 90 giorni di servizio, nessun filtro pronto catturava più il totale. Nuovo pulsante "Da sempre" (tra "90 giorni" e "Personalizzato"): va dal giorno del primo ordine (una lettura, `orderBy("serviceKey") limit 1`) a oggi. Nessun confronto col periodo precedente (non esiste), quindi le frecce ↑/↓ sui KPI non compaiono.
+
 ### #78 — Comanda: categorie lette dal menu (fine dei panini nuovi sotto DRINKS); una sola sezione DRINKS
 **Tipo:** fix · **Stato:** ✅ fatto
 **File:** `api/_lib/comandaCategorie.ts` (nuovo), `api/comanda-txt.ts` (`buildComandaTxt` puro), `src/lib/comanda.test.ts` (nuovo)

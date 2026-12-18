@@ -6,7 +6,7 @@ import { CAP, totalWindows, windowStartMin, windowEndMin, planFirst, fmt, type S
 import { subscribeOrders, subscribeLedger, subscribeHoldsConfirmed, setStatus, submitBooking, contaOrdiniOnline, trovaOrdineOnline, esisteOrdine, TRAGUARDO_ORDINI_ONLINE, type Order, type OrderStatus, type PayMethod, type Tender } from "../lib/orders";
 import { subscribeMenu, saveItem, setActive, removeItem, saveMenuOrder } from "../lib/menuStore";
 import { planMenuMove, canMoveTo } from "../lib/menuOrder";
-import { fetchOrdersRange, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
+import { fetchOrdersRange, fetchPrimoGiorno, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
 import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat } from "../lib/analytics";
 import { type UpgradeId, euro, isPanino, hasFormats, availableFormats, baseFormat, basePattyOf, resolveFormat, formatSurcharge, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
 import { Trophy, ClipboardList, UtensilsCrossed, LogOut, Flame, Clock, Printer, Check, ChevronRight, Store, Pencil, Trash2, X, GripVertical, Leaf, RotateCcw, Wallet, Calendar, ChevronDown, Banknote, CreditCard, Receipt, ShoppingBag, AlertTriangle, Download, Settings, BarChart2, Lock, CalendarClock, Power } from "lucide-react";
@@ -1948,7 +1948,11 @@ function SpecialStatsCard({ stats, scope, onScope, loading, etichetta }: {
 
 function StatisticheSection() {
   const oggi = localISODate(new Date());
-  const [preset, setPreset] = useState<"oggi" | "7g" | "30g" | "90g" | "custom">("7g");
+  const [preset, setPreset] = useState<"oggi" | "7g" | "30g" | "90g" | "tutto" | "custom">("7g");
+  /* "Da sempre": dal giorno del primo ordine (letto una volta), così il totale
+     non richiede un filtro personalizzato. */
+  const [primoOrdine, setPrimoOrdine] = useState<string | null | undefined>(undefined);
+  useEffect(() => { fetchPrimoGiorno().then(setPrimoOrdine).catch(() => setPrimoOrdine(null)); }, []);
   const [customFrom, setCustomFrom] = useState(addDays(oggi, -29));
   const [customTo,   setCustomTo]   = useState(oggi);
 
@@ -1957,8 +1961,9 @@ function StatisticheSection() {
     if (preset === "7g")     return { from: addDays(oggi, -6), to: oggi };
     if (preset === "30g")    return { from: addDays(oggi, -29), to: oggi };
     if (preset === "90g")    return { from: addDays(oggi, -89), to: oggi };
+    if (preset === "tutto")  return { from: primoOrdine && primoOrdine < oggi ? primoOrdine : oggi, to: oggi };
     return { from: customFrom, to: customTo };
-  }, [preset, oggi, customFrom, customTo]);
+  }, [preset, oggi, customFrom, customTo, primoOrdine]);
 
   const prev = useMemo(() => prevPeriod(from, to), [from, to]);
 
@@ -1968,6 +1973,7 @@ function StatisticheSection() {
   const [err,        setErr]        = useState<string | null>(null);
 
   useEffect(() => {
+    if (preset === "tutto" && primoOrdine === undefined) { setLoading(true); return; }   // in attesa del primo giorno
     setLoading(true); setErr(null);
     Promise.all([
       fetchOrdersRange(from, to),
@@ -1975,7 +1981,7 @@ function StatisticheSection() {
     ]).then(([cur, p]) => { setOrders(cur); setPrevOrders(p); })
       .catch(() => setErr("Errore nel caricamento."))
       .finally(() => setLoading(false));
-  }, [from, to, prev.from, prev.to]);
+  }, [from, to, prev.from, prev.to, preset, primoOrdine]);
 
   const stats: Analytics = useMemo(
     () => computeAnalytics(orders, prevOrders, from, to),
@@ -2002,7 +2008,7 @@ function StatisticheSection() {
   const primoGiorno = storico && storico.length ? storico[0].serviceKey.slice(0, 10) : null;   // ordinati per serviceKey
   const fmtGiorno = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString("it-IT", { day: "numeric", month: "short", year: "numeric" });
   const etichettaPeriodo = preset === "custom" ? `dal ${fmtGiorno(from)} al ${fmtGiorno(to)}`
-    : preset === "oggi" ? "oggi" : `ultimi ${preset.replace("g", "")} giorni`;
+    : preset === "oggi" ? "oggi" : preset === "tutto" ? `da sempre, dal ${fmtGiorno(from)}` : `ultimi ${preset.replace("g", "")} giorni`;
 
   const dateInp: React.CSSProperties = { ...inp, padding: "8px 10px", fontSize: 13 };
   const maxFat    = Math.max(...stats.trend.map(d => d.fat), 1);
@@ -2016,6 +2022,7 @@ function StatisticheSection() {
     { id: "7g",   label: "7 giorni" },
     { id: "30g",  label: "30 giorni" },
     { id: "90g",  label: "90 giorni" },
+    { id: "tutto", label: "Da sempre" },
     { id: "custom", label: "Personalizzato" },
   ];
 

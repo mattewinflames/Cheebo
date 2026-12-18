@@ -12,7 +12,7 @@
    all'ordine.
    ========================================================================== */
 
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, getDocs, query, where, orderBy, limit } from "firebase/firestore";
 import { db } from "./firebase";
 import type { Order } from "./orders";
 
@@ -66,6 +66,14 @@ export async function fetchOrdersRange(from: string, to: string): Promise<Order[
   return out.sort((a, b) =>
     a.serviceKey !== b.serviceKey ? a.serviceKey.localeCompare(b.serviceKey) : (a.code ?? 0) - (b.code ?? 0),
   );
+}
+
+/** Giorno del primo ordine registrato ("YYYY-MM-DD"), null se non ce ne sono.
+ *  Una sola lettura: serve al filtro "Da sempre" delle statistiche. */
+export async function fetchPrimoGiorno(): Promise<string | null> {
+  const snap = await getDocs(query(collection(db, "orders"), orderBy("serviceKey"), limit(1)));
+  const sk = snap.docs[0]?.data().serviceKey;
+  return typeof sk === "string" && /^\d{4}-\d{2}-\d{2}/.test(sk) ? sk.slice(0, 10) : null;
 }
 
 /* --------------------------------------------------------- trasformazioni */
