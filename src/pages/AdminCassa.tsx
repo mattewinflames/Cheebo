@@ -1983,6 +1983,8 @@ function StatisticheSection() {
       .finally(() => setLoading(false));
   }, [from, to, prev.from, prev.to, preset, primoOrdine]);
 
+  useEffect(() => { setTooltip(null); }, [from, to]);   // il dettaglio del giorno vale per il periodo mostrato
+
   const stats: Analytics = useMemo(
     () => computeAnalytics(orders, prevOrders, from, to),
     [orders, prevOrders, from, to],
@@ -2068,50 +2070,71 @@ function StatisticheSection() {
         <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, padding: 16, marginBottom: 16, position: "relative" }}>
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>Andamento incassi</div>
           {(() => {
+            /* Asse dei prezzi con linee guida a passi tondi (es. 0 · 250 · 500 · 750 €),
+               così si vede a colpo d'occhio quali giorni superano una cifra. */
             const n = stats.trend.length;
-            const conValori = n <= 10;                       // fino a 10 giorni: importo su ogni barra (oltre, sul passaggio del mouse)
+            const conValori = n <= 10;                       // fino a 10 giorni: importo su ogni barra
             const passo = n <= 7 ? 1 : Math.ceil(n / 7);      // etichette giorno: tutte, o ~7 distribuite
             const breve = (v: number) => v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", ",")}k€` : `${Math.round(v)}€`;
+            const STEPS = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
+            const stepY = STEPS.find((st) => Math.ceil(maxFat / st) <= 4) ?? 25000;
+            const topY = Math.max(stepY, Math.ceil(maxFat / stepY) * stepY);
+            const tacche = Array.from({ length: topY / stepY + 1 }, (_, i) => i * stepY);
+            const H = 150, AXIS = 46;
+            const sel = tooltip?.day;
             return (
               <>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: conValori ? 122 : 100, position: "relative" }}>
-                  {stats.trend.map(d => {
-                    const h = maxFat > 0 ? Math.round((d.fat / maxFat) * 100) : 0;
-                    return (
-                      <div key={d.date} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end", cursor: "pointer" }}
-                        onMouseEnter={e => setTooltip({ day: d, x: e.clientX, y: e.clientY })}
-                        onMouseLeave={() => setTooltip(null)}>
-                        {conValori && d.fat > 0 && (
-                          <span className="trend-val" style={{ fontSize: 10.5, fontWeight: 700, color: C.ink, marginBottom: 3, whiteSpace: "nowrap" }}>{breve(d.fat)}</span>
-                        )}
-                        <div style={{ width: "100%", minWidth: 3, height: h, minHeight: d.fat > 0 ? 3 : 0,
-                          background: d.fat > 0 ? C.blue : C.line, borderRadius: "3px 3px 0 0",
-                          opacity: tooltip?.day.date === d.date ? 0.7 : 1 }} />
-                      </div>
-                    );
-                  })}
+                <div style={{ display: "flex", paddingTop: conValori ? 16 : 6 }}>
+                  <div aria-hidden="true" style={{ width: AXIS, flexShrink: 0, position: "relative", height: H }}>
+                    {tacche.map((v) => (
+                      <span key={v} style={{ position: "absolute", right: 8, bottom: (v / topY) * H, transform: "translateY(50%)", fontSize: 10.5, color: C.muted, whiteSpace: "nowrap" }}>
+                        {v.toLocaleString("it-IT")}€
+                      </span>
+                    ))}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0, position: "relative", height: H }}>
+                    {tacche.map((v) => (
+                      <div key={v} aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: (v / topY) * H, borderTop: `1px solid ${v === 0 ? "#C9C8DC" : "#EEEEF5"}` }} />
+                    ))}
+                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "flex-end", gap: 2 }}>
+                      {stats.trend.map(d => {
+                        const h = Math.round((d.fat / topY) * H);
+                        const attivo = sel?.date === d.date;
+                        return (
+                          <div key={d.date} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end", cursor: "pointer" }}
+                            onMouseEnter={() => setTooltip({ day: d, x: 0, y: 0 })}
+                            onClick={() => setTooltip({ day: d, x: 0, y: 0 })}>
+                            {conValori && d.fat > 0 && (
+                              <span className="trend-val" style={{ fontSize: 10.5, fontWeight: 700, color: C.ink, marginBottom: 3, whiteSpace: "nowrap" }}>{breve(d.fat)}</span>
+                            )}
+                            <div style={{ width: "100%", minWidth: 3, height: h, minHeight: d.fat > 0 ? 3 : 0,
+                              background: attivo ? "#5452C4" : C.blue, borderRadius: "3px 3px 0 0" }} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-                <div style={{ display: "flex", gap: 2, marginTop: 6 }}>
+                <div style={{ display: "flex", gap: 2, marginTop: 6, marginLeft: AXIS }}>
                   {stats.trend.map((d, i) => (
-                    <span key={d.date} style={{ flex: 1, minWidth: 0, textAlign: "center", fontSize: 10.5, color: C.muted, whiteSpace: "nowrap", overflow: "visible" }}>
+                    <span key={d.date} style={{ flex: 1, minWidth: 0, textAlign: i === n - 1 && n > 7 ? "right" : "center", direction: i === n - 1 && n > 7 ? "rtl" : undefined,
+                      fontSize: 10.5, color: C.muted, whiteSpace: "nowrap", overflow: "visible" }}>
                       {i % passo === 0 || i === n - 1 ? d.label : ""}
                     </span>
                   ))}
                 </div>
+                {/* Dettaglio del giorno (passaggio del mouse o tocco) */}
+                <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10, minHeight: 19 }}>
+                  {sel
+                    ? <><b style={{ color: C.ink }}>{new Date(sel.date + "T12:00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}</b>
+                        {sel.ord > 0
+                          ? <>{" · "}incasso <b style={{ color: C.ink }}>{euro(sel.fat)}</b> · {sel.ord} {sel.ord === 1 ? "ordine" : "ordini"} · ordine medio {euro(sel.avg)}</>
+                          : " · nessun ordine"}</>
+                    : "Passa sopra una barra (o toccala) per il dettaglio del giorno"}
+                </div>
               </>
             );
           })()}
-          {/* Tooltip */}
-          {tooltip && (
-            <div style={{ position: "fixed", top: tooltip.y - 110, left: tooltip.x - 80, zIndex: 999,
-              background: "#1e1e2e", color: "#fff", borderRadius: 10, padding: "10px 14px",
-              fontSize: 12.5, lineHeight: 1.7, pointerEvents: "none", boxShadow: "0 4px 20px rgba(0,0,0,.3)" }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>{tooltip.day.label}</div>
-              <div>Incasso <strong>{euro(tooltip.day.fat)}</strong></div>
-              <div>Ordini <strong>{tooltip.day.ord}</strong></div>
-              {tooltip.day.ord > 0 && <div>Ordine medio <strong>{euro(tooltip.day.avg)}</strong></div>}
-            </div>
-          )}
         </div>
 
         {/* ── Panini + Orari ── */}

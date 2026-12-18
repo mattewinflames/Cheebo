@@ -47,6 +47,16 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #80 — Statistiche: "Andamento incassi" con asse dei prezzi
+**Tipo:** UI · **Stato:** ✅ fatto
+**File:** `src/pages/AdminCassa.tsx` (`StatisticheSection`, blocco Trend)
+**Verifica:** tsc app ✓ · build ✓ · banco di prova con dati finti, desktop e mobile, "Da sempre" e "7 giorni" ✓
+
+Richiesta: grafico poco leggibile, serve un asse con i prezzi per vedere subito quali giorni superano una cifra (es. 500 €).
+1. Asse a sinistra con linee guida a passi tondi (50/100/250/500/1000… scelti in base al massimo, 2–4 linee); le barre sono in scala sull'asse, non più sul massimo del periodo.
+2. Il riquadro scuro che seguiva il mouse è sostituito da una riga sotto il grafico (giorno della settimana, data, incasso, ordini, ordine medio; "nessun ordine" nei giorni a zero). Funziona anche al tocco; si azzera cambiando periodo.
+3. Media giornaliera provata nella bozza e scartata dal cliente (poco leggibile).
+
 ### #79 — Statistiche: filtro "Da sempre"
 **Tipo:** feature · **Stato:** ✅ fatto
 **File:** `src/lib/export.ts` (`fetchPrimoGiorno`), `src/pages/AdminCassa.tsx` (`StatisticheSection`)
