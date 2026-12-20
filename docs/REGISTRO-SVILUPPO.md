@@ -47,6 +47,15 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #81 — Andamento incassi leggibile da telefono: una barra per settimana
+**Tipo:** UI · **Stato:** ✅ fatto
+**File:** `src/lib/analytics.ts` (`raggruppaSettimane`, `WeekPoint`), `src/pages/AdminCassa.tsx`, `src/lib/settimane.test.ts` (nuovo)
+**Verifica:** tsc ✓ · test nuovo ✓ · build ✓ · banco di prova 400px e 1000px ✓
+
+Segnalazione: da mobile, con "Da sempre", oltre 100 barre sottili illeggibili e ultime date sovrapposte ("8 dic"/"20 dic").
+1. Su schermi ≤ 640px e periodi oltre 31 giorni il grafico raggruppa per settimana (lunedì–domenica; "· per settimana" accanto al titolo); il dettaglio mostra "settimana 9 nov – 15 nov · incasso · ordini · ordine medio". Su computer restano le barre giornaliere.
+2. Ultima etichetta delle date allineata al bordo destro e nascosta se troppo vicina alla precedente.
+
 ### #80 — Statistiche: "Andamento incassi" con asse dei prezzi
 **Tipo:** UI · **Stato:** ✅ fatto
 **File:** `src/pages/AdminCassa.tsx` (`StatisticheSection`, blocco Trend)

@@ -156,6 +156,23 @@ export function isValidAnalyticsOrder(o: Order): boolean {
 
 export interface RankedItem { name: string; qty: number; pct: number }
 
+/** Punto settimanale: somma dei giorni da `date` (lunedì o primo giorno del periodo) a `fino`. */
+export interface WeekPoint extends DayPoint { fino: string }
+
+/** Raggruppa l'andamento giornaliero per settimana (lunedì–domenica). Serve su
+ *  schermi stretti, dove oltre un mese di barre giornaliere non si legge. */
+export function raggruppaSettimane(trend: DayPoint[]): WeekPoint[] {
+  const out: WeekPoint[] = [];
+  for (const d of trend) {
+    const lunedi = new Date(d.date + "T12:00:00").getDay() === 1;
+    const cur = out[out.length - 1];
+    if (!cur || lunedi) out.push({ date: d.date, label: d.label, fat: d.fat, ord: d.ord, avg: 0, fino: d.date });
+    else { cur.fat = Math.round((cur.fat + d.fat) * 100) / 100; cur.ord += d.ord; cur.fino = d.date; }
+  }
+  for (const w of out) w.avg = w.ord ? Math.round((w.fat / w.ord) * 100) / 100 : 0;
+  return out;
+}
+
 export interface DayPoint {
   date: string;       // "YYYY-MM-DD"
   label: string;      // "30 ago"

@@ -7,7 +7,7 @@ import { subscribeOrders, subscribeLedger, subscribeHoldsConfirmed, setStatus, s
 import { subscribeMenu, saveItem, setActive, removeItem, saveMenuOrder } from "../lib/menuStore";
 import { planMenuMove, canMoveTo } from "../lib/menuOrder";
 import { fetchOrdersRange, fetchPrimoGiorno, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
-import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat } from "../lib/analytics";
+import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat, type DayPoint, type WeekPoint, raggruppaSettimane } from "../lib/analytics";
 import { type UpgradeId, euro, isPanino, hasFormats, availableFormats, baseFormat, basePattyOf, resolveFormat, formatSurcharge, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
 import { Trophy, ClipboardList, UtensilsCrossed, LogOut, Flame, Clock, Printer, Check, ChevronRight, Store, Pencil, Trash2, X, GripVertical, Leaf, RotateCcw, Wallet, Calendar, ChevronDown, Banknote, CreditCard, Receipt, ShoppingBag, AlertTriangle, Download, Settings, BarChart2, Lock, CalendarClock, Power } from "lucide-react";
 import { subscribeSettings, saveSettings, clearMillesimo, saveBlockedWindows, blockedWindowsOf, DEFAULT_SETTINGS, type AppSettings } from "../lib/settings";
@@ -2013,10 +2013,21 @@ function StatisticheSection() {
     : preset === "oggi" ? "oggi" : preset === "tutto" ? `da sempre, dal ${fmtGiorno(from)}` : `ultimi ${preset.replace("g", "")} giorni`;
 
   const dateInp: React.CSSProperties = { ...inp, padding: "8px 10px", fontSize: 13 };
-  const maxFat    = Math.max(...stats.trend.map(d => d.fat), 1);
+  /* Su schermi stretti, oltre un mese di barre giornaliere non si legge:
+     il grafico passa a una barra per settimana. */
+  const [stretto, setStretto] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 640px)");
+    const on = () => setStretto(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const settimanale = stretto && stats.trend.length > 31;
+  const punti: (DayPoint | WeekPoint)[] = useMemo(() => settimanale ? raggruppaSettimane(stats.trend) : stats.trend, [settimanale, stats.trend]);
+  const maxFat    = Math.max(...punti.map(d => d.fat), 1);
   const maxSlot   = Math.max(...stats.slotRitiro.map(s => s.count), 1);
   const [addOnTab, setAddOnTab] = useState<"extra" | "salse" | "bibite" | "sides" | "dolci">("extra");
-  const [tooltip, setTooltip] = useState<{ day: typeof stats.trend[0]; x: number; y: number } | null>(null);
+  const [tooltip, setTooltip] = useState<{ day: DayPoint | WeekPoint; x: number; y: number } | null>(null);
   const [dowTip,  setDowTip]  = useState<typeof stats.byDow[0] | null>(null);
 
   const PRESETS: { id: typeof preset; label: string }[] = [
@@ -2068,11 +2079,13 @@ function StatisticheSection() {
 
         {/* ── Trend ── */}
         <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, padding: 16, marginBottom: 16, position: "relative" }}>
-          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>Andamento incassi</div>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>
+            Andamento incassi{settimanale && <span style={{ fontWeight: 500, fontSize: 12, color: C.muted }}> · per settimana</span>}
+          </div>
           {(() => {
             /* Asse dei prezzi con linee guida a passi tondi (es. 0 · 250 · 500 · 750 €),
                così si vede a colpo d'occhio quali giorni superano una cifra. */
-            const n = stats.trend.length;
+            const n = punti.length;
             const conValori = n <= 10;                       // fino a 10 giorni: importo su ogni barra
             const passo = n <= 7 ? 1 : Math.ceil(n / 7);      // etichette giorno: tutte, o ~7 distribuite
             const breve = (v: number) => v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", ",")}k€` : `${Math.round(v)}€`;
@@ -2097,7 +2110,7 @@ function StatisticheSection() {
                       <div key={v} aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: (v / topY) * H, borderTop: `1px solid ${v === 0 ? "#C9C8DC" : "#EEEEF5"}` }} />
                     ))}
                     <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "flex-end", gap: 2 }}>
-                      {stats.trend.map(d => {
+                      {punti.map(d => {
                         const h = Math.round((d.fat / topY) * H);
                         const attivo = sel?.date === d.date;
                         return (
@@ -2116,17 +2129,22 @@ function StatisticheSection() {
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 2, marginTop: 6, marginLeft: AXIS }}>
-                  {stats.trend.map((d, i) => (
-                    <span key={d.date} style={{ flex: 1, minWidth: 0, textAlign: i === n - 1 && n > 7 ? "right" : "center", direction: i === n - 1 && n > 7 ? "rtl" : undefined,
+                  {punti.map((d, i) => (
+                    <span key={d.date} style={{ flex: 1, minWidth: 0, textAlign: "center", position: "relative",
                       fontSize: 10.5, color: C.muted, whiteSpace: "nowrap", overflow: "visible" }}>
-                      {i % passo === 0 || i === n - 1 ? d.label : ""}
+                      {i === n - 1 && n > 7
+                        // l'ultima etichetta si allinea al bordo destro, senza uscire dal riquadro
+                        ? (i % passo === 0 || i % passo >= Math.ceil(passo / 2)) && <span style={{ position: "absolute", right: 0 }}>{d.label}</span>
+                        : i % passo === 0 ? d.label : ""}
                     </span>
                   ))}
                 </div>
                 {/* Dettaglio del giorno (passaggio del mouse o tocco) */}
                 <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10, minHeight: 19 }}>
                   {sel
-                    ? <><b style={{ color: C.ink }}>{new Date(sel.date + "T12:00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}</b>
+                    ? <><b style={{ color: C.ink }}>{"fino" in sel
+                          ? `settimana ${new Date(sel.date + "T12:00:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })} – ${new Date((sel as WeekPoint).fino + "T12:00:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })}`
+                          : new Date(sel.date + "T12:00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}</b>
                         {sel.ord > 0
                           ? <>{" · "}incasso <b style={{ color: C.ink }}>{euro(sel.fat)}</b> · {sel.ord} {sel.ord === 1 ? "ordine" : "ordini"} · ordine medio {euro(sel.avg)}</>
                           : " · nessun ordine"}</>
