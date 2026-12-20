@@ -8,7 +8,7 @@ import { subscribeMenu, saveItem, setActive, removeItem, saveMenuOrder } from ".
 import { planMenuMove, canMoveTo } from "../lib/menuOrder";
 import { fetchOrdersRange, fetchPrimoGiorno, buildRows, summarize, downloadCSV, downloadXLSX } from "../lib/export";
 import { computeAnalytics, computeSpecialStats, prevPeriod, addDays, localISODate, type Analytics, type SpecialStat, type DayPoint, type WeekPoint, raggruppaSettimane } from "../lib/analytics";
-import { type UpgradeId, euro, isPanino, hasFormats, availableFormats, baseFormat, basePattyOf, resolveFormat, formatSurcharge, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
+import { type UpgradeId, euro, migliaia, isPanino, hasFormats, availableFormats, baseFormat, basePattyOf, resolveFormat, formatSurcharge, occupiesGriddle, FORMATS, ingredientsOf, menuDrinkSurcharge, griddlePatty, cartLineOf, cartPrice, cartItemStrings, cartPatties, cartTotal, cartSpecials, specialCartLine, specialLeft, type FormatId, type CartType, type CartLine, type MenuItem, type MenuType, type PaninoConfig } from "../lib/menu";
 import { Trophy, ClipboardList, UtensilsCrossed, LogOut, Flame, Clock, Printer, Check, ChevronRight, Store, Pencil, Trash2, X, GripVertical, Leaf, RotateCcw, Wallet, Calendar, ChevronDown, Banknote, CreditCard, Receipt, ShoppingBag, AlertTriangle, Download, Settings, BarChart2, Lock, CalendarClock, Power } from "lucide-react";
 import { subscribeSettings, saveSettings, clearMillesimo, saveBlockedWindows, blockedWindowsOf, DEFAULT_SETTINGS, type AppSettings } from "../lib/settings";
 import { bluetoothSupported, printESCPOS } from "../lib/bluetoothPrinter";
@@ -2101,7 +2101,7 @@ function StatisticheSection() {
                   <div aria-hidden="true" style={{ width: AXIS, flexShrink: 0, position: "relative", height: H }}>
                     {tacche.map((v) => (
                       <span key={v} style={{ position: "absolute", right: 8, bottom: (v / topY) * H, transform: "translateY(50%)", fontSize: 10.5, color: C.muted, whiteSpace: "nowrap" }}>
-                        {v.toLocaleString("it-IT")}€
+                        {migliaia(v)}€
                       </span>
                     ))}
                   </div>

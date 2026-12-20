@@ -47,6 +47,13 @@ Regole: una voce per modifica coerente (non per file toccato). `#ID` rimanda a
 
 ## 2026-11-17
 
+### #82 — Importi con il punto delle migliaia
+**Tipo:** UI · **Stato:** ✅ fatto
+**File:** `src/lib/menu.ts` (`euro`, `migliaia`), `src/pages/AdminCassa.tsx` (asse del grafico), `src/lib/euro.test.ts` (nuovo)
+**Verifica:** tsc app/api ✓ · 4 test nuovi ✓ · build ✓
+
+`euro()` ora scrive 38.680,50€ invece di 38680,50€ (ovunque: sotto i 1.000 € nulla cambia, quindi sito clienti invariato); asse del grafico 1.500€. Raggruppamento fatto a mano perché Intl it-IT non raggruppa i numeri di 4 cifre. Scelte col cliente: niente spazio prima di €, centesimi mantenuti (coerenza con Incassi/export). Export CSV invariato (numeri senza separatore, per i fogli di calcolo); campi prezzo invariati (`fmtEuroInput`).
+
 ### #81 — Andamento incassi leggibile da telefono: una barra per settimana
 **Tipo:** UI · **Stato:** ✅ fatto
 **File:** `src/lib/analytics.ts` (`raggruppaSettimane`, `WeekPoint`), `src/pages/AdminCassa.tsx`, `src/lib/settimane.test.ts` (nuovo)

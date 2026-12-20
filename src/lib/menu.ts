@@ -302,4 +302,13 @@ export const cartPatties = (lines: CartLine[]): number => lines.reduce((s, l) =>
 export const cartTotal = (lines: CartLine[]): number => lines.reduce((s, l) => s + l.price * l.qty, 0);
 export const cartItemStrings = (lines: CartLine[]): string[] =>
   lines.filter((l) => l.qty > 0).map((l) => (l.qty > 1 ? `${l.qty}× ${l.label}` : l.label));
-export const euro = (n: number): string => (Number(n) || 0).toFixed(2).replace(".", ",") + "€";
+/** Raggruppa le migliaia col punto ("38680" → "38.680"). Fatto a mano perché
+ *  Intl in italiano non raggruppa i numeri di 4 cifre ("1500", non "1.500"). */
+export const migliaia = (n: number): string =>
+  (n < 0 ? "-" : "") + String(Math.trunc(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+/** Importo in euro all'italiana: 38.680,50€ (sotto i 1.000 € invariato: 6,00€). */
+export const euro = (n: number): string => {
+  const v = Number(n) || 0;
+  const [int, dec] = Math.abs(v).toFixed(2).split(".");
+  return (v < 0 ? "-" : "") + int.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + dec + "€";
+};
